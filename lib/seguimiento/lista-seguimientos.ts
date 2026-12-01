@@ -13,6 +13,8 @@ export type FilaSeguimientos = {
   producto_id: number; sku: string; titulo: string; fotos: string[] | null; estado: EstadoMercado; clasica: number | null;
   seguidas: number; sin_revisar: number; barata: number | null; barata_vendedor: string | null; barata_confirmada: boolean | null;
   mercado: number | null; mercado_n: number | null;
+  /** La que manda (la más barata de las que cuentan para la regla) y la elegida por una persona (Fer, 1/12). */
+  manda: number | null; manda_vendedor: string | null; elegida: number | null; elegida_vendedor: string | null; elegida_por: string | null;
   /** Stock disponible, y su valor a la Clásica (Fer, 22/10: ordenar por la plata que hay en stock). */
   disponible: number; valor_stock: number | null; notebook: boolean;
   /** A la venta: con publicación activa en Mercado Libre y stock. Revisión: 'revisado', 'cambios' (entró algo después) o null. */
@@ -53,12 +55,19 @@ export async function listaSeguimientos(org: string, o: { soloConSeguimiento: bo
            (select count(*)::int from seguimiento_pub sg where sg.producto_id = p.id and not sg.confirmada) sin_revisar,
            b.precio::float8 barata, b.vendedor barata_vendedor, b.confirmada barata_confirmada,
            pm.p25::float8 mercado, pm.encontradas mercado_n,
+           m.precio::float8 manda, m.vendedor manda_vendedor, e.precio::float8 elegida, e.vendedor elegida_vendedor, e.elegida_por,
            ${sqlRevision("p.id")} revision, rv.revisado_ts, rv.revisado_por
       from producto p
       left join variacion va on va.producto_id = p.id and va.es_default
       left join lateral (select sg.precio, sg.vendedor, sg.confirmada from seguimiento_pub sg
                           where sg.producto_id = p.id and sg.estado = 'activa' and sg.precio is not null and coalesce(sg.moneda, 'ARS') = 'ARS'
                             and not sg.excluido and not coalesce(sg.internacional, false) order by sg.precio limit 1) b on true
+      left join lateral (select sg.precio, sg.vendedor from seguimiento_pub sg
+                          where sg.producto_id = p.id and sg.estado = 'activa' and sg.precio is not null and coalesce(sg.moneda, 'ARS') = 'ARS'
+                            and not sg.excluido and not coalesce(sg.internacional, false) and sg.confirmada order by sg.precio limit 1) m on true
+      left join lateral (select sg.precio, sg.vendedor, sg.elegida_por from seguimiento_pub sg
+                          where sg.producto_id = p.id and sg.elegida and sg.estado = 'activa' and sg.precio is not null and coalesce(sg.moneda, 'ARS') = 'ARS'
+                            and not sg.excluido and not coalesce(sg.internacional, false) and sg.confirmada order by sg.precio limit 1) e on true
       left join seguimiento_revision rv on rv.organizacion_id = p.organizacion_id and rv.producto_id = p.id
       left join precio_mercado pm on pm.organizacion_id = p.organizacion_id and pm.producto_id = p.id and pm.estado = 'ok'
      where p.organizacion_id = $1
@@ -72,3 +81,6 @@ export async function listaSeguimientos(org: string, o: { soloConSeguimiento: bo
       a_la_venta: !!x?.con_ml && disponible > 0 };
   });
 }
+
+/** La elegida por una persona está activa pero manda otra, más barata (Fer, 1/12): para revisar. Pura. */
+export const elegidaNoManda = (f: Pick<FilaSeguimientos, "manda" | "elegida">) => f.elegida != null && f.manda != null && f.manda < f.elegida;

@@ -11,7 +11,7 @@ import { ThOrden, Paginado } from "@/app/componentes/Lista";
 import { entrarErp, Pantalla, CAJA_TABLA, TABLA, THEAD, TH, TR, TD, TDN, coincideBusqueda } from "@/app/componentes/erp";
 import { formatearNumero } from "@/lib/numeros";
 import { ordenarEnMemoria, paginarEnMemoria } from "@/lib/lista";
-import { listaSeguimientos } from "@/lib/seguimiento/lista-seguimientos";
+import { elegidaNoManda, listaSeguimientos } from "@/lib/seguimiento/lista-seguimientos";
 import { ESTADOS_MERCADO, esEstadoMercado } from "@/lib/seguimiento/estado-mercado";
 import { Desplegable } from "@/app/informes/Filtros";
 import { SUAVE } from "@/app/botones";
@@ -48,7 +48,9 @@ export default async function Seguimientos({ searchParams }: { searchParams: Pro
   const pendientes = buscadas.filter((f) => f.sin_revisar > 0).length;
   // Sin elegir columna, de la que tiene más plata en stock (disponible × Clásica) a la que menos (Fer, 22/10).
   const orden = sp.orden ? sp : { ...sp, orden: "valor", dir: "desc" };
-  const filas = ordenarEnMemoria(estado ? buscadas.filter((f) => f.estado === estado || (estado === "sin_confirmar" && f.sin_revisar > 0)) : buscadas, orden, {
+  const noManda = buscadas.filter(elegidaNoManda).length;
+  const verNoManda = sp.estado === "elegida_no_manda";
+  const filas = ordenarEnMemoria(verNoManda ? buscadas.filter(elegidaNoManda) : estado ? buscadas.filter((f) => f.estado === estado || (estado === "sin_confirmar" && f.sin_revisar > 0)) : buscadas, orden, {
     sku: (f) => f.sku, titulo: (f) => f.titulo, clasica: (f) => f.clasica, seguidas: (f) => f.seguidas, sin_revisar: (f) => f.sin_revisar,
     revision: (f) => (f.revision === "revisado" ? 2 : f.revision === "cambios" ? 1 : 0), barata: (f) => f.barata, mercado: (f) => f.mercado, valor: (f) => f.valor_stock || null, disponible: (f) => f.disponible || null, dif: (f) => (f.mercado != null && f.clasica ? f.mercado / f.clasica : null),
   });
@@ -64,8 +66,9 @@ export default async function Seguimientos({ searchParams }: { searchParams: Pro
       subtitulo="El precio de mercado de cada producto según lo que sigue de la competencia: confirmado (una persona revisó lo que se sigue), monitoreado sin confirmar (lo siguió sola la búsqueda de precio de mercado) o sin seguimiento. Se revisa en la pestaña Seguimiento de cada producto.">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
         <BuscadorVivo q={q} comienza={comienza} placeholder="Buscar SKU o título" />
-        <Desplegable parametro="estado" etiqueta="Ver" valor={estado ?? "todos"} limpiar={["p"]}
+        <Desplegable parametro="estado" etiqueta="Ver" valor={verNoManda ? "elegida_no_manda" : estado ?? "todos"} limpiar={["p"]}
           opciones={[
+            { valor: "elegida_no_manda", texto: `★ La elegida no es la que manda (${noManda})` },
             { valor: "sin_confirmar", texto: `Con 🤖 automáticas sin revisar (${pendientes})` },
             { valor: "confirmado", texto: `${ESTADOS_MERCADO.confirmado.texto} (${cuenta("confirmado")})` },
             { valor: "sin_seguimiento", texto: `${ESTADOS_MERCADO.sin_seguimiento.texto}${estado === "sin_seguimiento" ? ` (${cuenta("sin_seguimiento")})` : ""}` },
@@ -127,6 +130,9 @@ export default async function Seguimientos({ searchParams }: { searchParams: Pro
                   <td className={TDN}>
                     {pesos(f.barata)}
                     {f.barata_vendedor && <span className="block text-[10px] text-[#5C6B76]">{f.barata_vendedor}{f.barata_confirmada === false ? " · sin revisar" : ""}</span>}
+                    {elegidaNoManda(f) && <span className="block mt-0.5 rounded px-1 text-[10px] font-semibold bg-[#C2410C] text-white text-left"
+                      title={`Manda ${f.manda_vendedor ?? "otra"} a ${pesos(f.manda)}, más barata que la elegida. Revisala en la pestaña Seguimiento: si no es comparable, «Fuera de la regla».`}>
+                      ⚠ La elegida{f.elegida_por ? ` por ${f.elegida_por}` : ""} ({f.elegida_vendedor}, {pesos(f.elegida)}) no manda</span>}
                   </td>
                   <td className={TDN}>{pesos(f.mercado)}{f.mercado_n ? <span className="block text-[10px] text-[#5C6B76]">{f.mercado_n} comparables</span> : null}</td>
                   <td className={`${TDN} ${dif == null ? "" : dif > 0 ? "text-[#1F6E4A]" : "text-[#C03420]"}`}>

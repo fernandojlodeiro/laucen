@@ -29,6 +29,8 @@ type Seguida = {
   internacional: boolean | null; excluido: boolean;
   /** La agregó sola la búsqueda de precio de mercado (origen «auto») y si una persona ya la revisó. */
   origen: string; origen_detalle: string | null; pausada_desde: Date | null; disponible: number | null; vendidos: number | null; confirmada: boolean; confirmada_ts: Date | null; confirmada_por: string | null; motivo_ia: string | null; creado_ts: Date;
+  /** La que eligió una persona como la comparable (Fer, 1/12: la planilla de Rodrigo). No fija la regla: manda la más barata. */
+  elegida: boolean; elegida_por: string | null;
   /** La primera lectura (el comienzo del seguimiento) y cuántos cambios de precio o estado hubo. */
   desde: string | null; cambios: number;
   /** El último cambio de precio (entre dos lecturas seguidas), y si fue en la última lectura. */
@@ -84,7 +86,7 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
     consulta<Seguida>(`
       select sp.id::int, sp.item_id, sp.catalogo_id, sp.titulo, sp.foto, sp.permalink, sp.vendedor, sp.tienda_oficial, sp.precio::float8, sp.precio_original::float8,
              sp.moneda, sp.estado, sp.tipo_publicacion, sp.cuotas, sp.envio_gratis, sp.leido_ts, sp.error, sp.entrega_dias, sp.internacional, sp.excluido,
-             sp.origen, sp.origen_detalle, sp.pausada_desde, sp.disponible, sp.vendidos, sp.confirmada, sp.confirmada_ts, sp.confirmada_por, sp.motivo_ia, sp.creado_ts,
+             sp.origen, sp.origen_detalle, sp.pausada_desde, sp.disponible, sp.vendidos, sp.confirmada, sp.confirmada_ts, sp.confirmada_por, sp.motivo_ia, sp.creado_ts, sp.elegida, sp.elegida_por,
              -- Cuánto cambió el precio desde la lectura anterior.
              (select (sp.precio - l.precio)::float8 from seguimiento_lectura l where l.seguimiento_id = sp.id and l.precio is not null
                order by l.ts desc offset 1 limit 1) cambio,
@@ -123,6 +125,11 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
     .sort((a, b) => a.precio! - b.precio!);
   const referenciaId = !regla || regla.modo === "apagada" ? null
     : (regla.contra === "una" && sirven.find((x) => x.id === regla.seguimientoId)?.id) || (sirven[0]?.id ?? null);
+  // La que manda (la referencia de la regla o, apagada, la más barata que cuenta) y la elegida por una persona: si otra que
+  // cuenta está más barata que la elegida, se marca para revisarla (Fer, 1/12).
+  const mandaId = referenciaId ?? sirven[0]?.id ?? null;
+  const elegida = sirven.find((x) => x.elegida) ?? null;
+  const masBarataQueElegida = (x: Seguida) => !!elegida && !x.elegida && sirven.includes(x) && x.precio! < elegida.precio!;
   // Las pausadas, terminadas o que no figuran van aparte, a un clic (Fer, 14/10): no cuentan para la regla.
   const fueraDeVenta = (x: Seguida) => x.estado === "pausada" || x.estado === "cerrada" || x.estado === "no_figura";
   const activas = seguidas.filter((x) => !fueraDeVenta(x)), pausadas = seguidas.filter(fueraDeVenta);
@@ -167,14 +174,19 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
   // Un renglón de una seguida (y su historial abierto, si se pidió).
   const fila = (x: Seguida) => [
                 // Lo que cambió en la última lectura, en amarillo; si es la referencia de la regla, en rosa (Fer, 12/10).
-                <tr key={x.id} className={`${TR} ${x.ultimo?.enLaUltima ? (x.id === referenciaId ? "bg-[#FCE4EC]" : "bg-[#FFF8E5]") : ""}`}>
+                <tr key={x.id} className={`${TR} ${masBarataQueElegida(x) ? "bg-[#FFE8D6]" : x.ultimo?.enLaUltima ? (x.id === referenciaId ? "bg-[#FCE4EC]" : "bg-[#FFF8E5]") : ""}`}>
                   <td className={TD}>
                     <span className="flex items-start gap-2">
                       <span className="h-10 w-10 shrink-0">{x.foto && <img src={x.foto} alt="" className="h-10 w-10 object-contain rounded bg-white" />}</span>
                       <span>
                         <a href={enlaceMl(x)} target="_blank" rel="noopener noreferrer" className="text-[#16577F] hover:underline">{x.titulo ?? x.item_id} ↗</a>
                         <span className="block text-[10px] text-[#5C6B76] font-mono">{x.item_id}{x.catalogo_id && <> · 📖 Catálogo {x.catalogo_id}</>}</span>
-                        {x.id === referenciaId && <span className="inline-block mt-0.5 rounded px-1 text-[10px] font-semibold bg-[#AD1457] text-white" title="La regla de precio compara contra ésta">🎯 Referencia de la regla</span>}
+                        {x.id === referenciaId && <span className="inline-block mt-0.5 mr-1 rounded px-1 text-[10px] font-semibold bg-[#AD1457] text-white" title="La regla de precio compara contra ésta">🎯 Referencia de la regla</span>}
+                        {x.elegida && <span className="inline-block mt-0.5 mr-1 rounded px-1 text-[10px] font-semibold bg-[#16577F] text-white"
+                          title="La que una persona eligió como la comparable. No fija la regla: manda la más barata de las que cuentan.">★ Elegida{x.elegida_por ? ` por ${x.elegida_por}` : ""}</span>}
+                        {masBarataQueElegida(x) && <span className="inline-block mt-0.5 mr-1 rounded px-1 text-[10px] font-semibold bg-[#C2410C] text-white"
+                          title="Cuenta para la regla y está más barata que la elegida. Si no es comparable (otro producto, pocas unidades, precio de liquidación), tildá «Fuera de la regla» o borrala.">
+                          ⚠ Ojo: más barata que la elegida{x.id === mandaId ? " · es la que manda" : ""}</span>}
                         {!x.confirmada && <span className="inline-block mt-0.5 mr-1 rounded px-1 text-[10px] font-semibold bg-[#FFF1CC] text-[#7A5600]"
                           title={`La siguió sola la búsqueda de precio de mercado${x.motivo_ia ? `. IA: ${x.motivo_ia}` : ""}. Falta que una persona la revise.`}>🤖 Automática · sin revisar</span>}
                         {x.confirmada && x.origen === "auto" && <span className="inline-block mt-0.5 mr-1 rounded px-1 text-[10px] bg-[#E6F4EA] text-[#1F6E4A]"

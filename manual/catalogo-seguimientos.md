@@ -19,11 +19,11 @@ Menú **Catálogo › Seguimientos**.
 
 - Buscador **"Buscar SKU o título"** con "Comienza por".
 - **Excluir notebooks**: tildada de entrada; destildada, aparecen también las notebooks.
-- **Ver**: de entrada **Todos los que siguen algo**; también **Con 🤖 automáticas sin revisar (N)**, **Precio de mercado confirmado (N)** y **Sin seguimiento** (los productos activos que no siguen nada).
+- **Ver**: de entrada **Todos los que siguen algo**; también **★ La elegida no es la que manda (N)** (ver abajo), **Con 🤖 automáticas sin revisar (N)**, **Precio de mercado confirmado (N)** y **Sin seguimiento** (los productos activos que no siguen nada).
 - **Productos**: de entrada **A la venta (N)** (con publicación activa en Mercado Libre y stock disponible); o **Todos**.
 - **Revisión**: de entrada **Por revisar (N)**; también **Revisados (N)** o **Todos**.
 - Arriba de la tabla, **Avance de la revisión**: cuántos de los productos a la venta ya se marcaron **✓ Producto revisado**, y qué porcentaje.
-- Una fila por producto: foto y **SKU** (lleva a la pestaña Seguimiento de su ficha) con el título; **Revisado** (✓ y la fecha si una persona lo marcó revisado; «⚠ hay nuevas» si después entraron publicaciones nuevas; «—» si no); **Clásica** de hoy con la marca del precio de mercado (✓ verde confirmado, ? ámbar monitoreado sin confirmar, ○ gris sin seguimiento); **Dispo.** (stock disponible en los depósitos activos); **Stock $** (la plata en stock: disponible × Clásica); **Sigue** (cuántas publicaciones sigue, sin las excluidas de la regla); **Sin revisar** (las seguidas solas que nadie confirmó); **Más barata seguida** (precio y vendedor; «sin revisar» si es una de ésas); **Mercado** (el precio de la última búsqueda de precio de mercado y cuántas publicaciones iguales encontró) y **Dif.** (el mercado contra la Clásica, en verde si está más arriba).
+- Una fila por producto: foto y **SKU** (lleva a la pestaña Seguimiento de su ficha) con el título; **Revisado** (✓ y la fecha si una persona lo marcó revisado; «⚠ hay nuevas» si después entraron publicaciones nuevas; «—» si no); **Clásica** de hoy con la marca del precio de mercado (✓ verde confirmado, ? ámbar monitoreado sin confirmar, ○ gris sin seguimiento); **Dispo.** (stock disponible en los depósitos activos); **Stock $** (la plata en stock: disponible × Clásica); **Sigue** (cuántas publicaciones sigue, sin las excluidas de la regla); **Sin revisar** (las seguidas solas que nadie confirmó); **Más barata seguida** (precio y vendedor; «sin revisar» si es una de ésas; debajo, en naranja, **⚠ La elegida por … no manda** cuando una persona eligió una publicación como la comparable y otra que cuenta para la regla está más barata); **Mercado** (el precio de la última búsqueda de precio de mercado y cuántas publicaciones iguales encontró) y **Dif.** (el mercado contra la Clásica, en verde si está más arriba).
 - Se ordena tocando el título de cada columna; sin tocar ninguno, **de la que tiene más plata en stock a la que menos** (Stock $). De a 50 filas.
 - La Clásica y el stock de los productos que siguen algo se calculan cada 15 minutos (así la pantalla abre rápido): un cambio de precio o de stock puede tardar eso en verse acá.
 
@@ -76,6 +76,7 @@ Cómo se lee el informe:
 
 ## Criterios y reglas
 
+- **La que manda y la elegida**: la regla de precio compara siempre contra **la más barata** de las seguidas que cuentan (activas, revisadas, en pesos, sin las excluidas ni las internacionales), y eso se recalcula en cada lectura: si mañana otra queda más barata, pasa a mandar ésa. Una persona puede marcar una publicación como **★ elegida** (la que, a su criterio, es la comparable): no fija la regla, pero si otra está más barata se avisa para revisarla. Si esa otra no sirve para comparar, se tilda **Fuera de la regla** en la pestaña Seguimiento del producto.
 - **Precio de mercado confirmado**: sigue al menos una publicación que una persona agregó (con **+ Seguir** o por número) o revisó.
 - **Monitoreado sin confirmar**: sólo sigue publicaciones que eligió sola la búsqueda de precio de mercado y nadie revisó.
 - **Sin seguimiento**: no sigue ninguna (no cuentan las excluidas de la regla).
