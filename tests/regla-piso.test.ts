@@ -60,3 +60,32 @@ test("simular con piso por margen: no baja del piso de cada variación", () => {
     { contra: "mas_barato", seguimientoId: null, como: "pct", diferencia: 1, piso: null, pisoMargen: 15, subir: false, techo: null });
   assert.equal(s.filas[0].nuevo, piso);
 });
+
+// ── Techo sin competencia y avisos (Fer, 1/12) ──
+import { decidirVariacion, pisoPorMargen as ppm, type Parametros } from "@/lib/seguimiento/regla-calculo";
+const P: Parametros = { contra: "mas_barato", seguimientoId: null, como: "pct", diferencia: 1, piso: null, pisoMargen: 15, subir: true, techo: null, techoMargen: 100 };
+
+test("sin competencia: la Clásica va al techo (sube o baja) y avisa", () => {
+  const b = base(3.02);
+  const techo = ppm(b, 100);
+  assert.equal(decidirVariacion(9000, null, P, b).nuevo, techo);
+  assert.equal(decidirVariacion(50000, null, P, b).nuevo, techo);
+  assert.deepEqual(decidirVariacion(9000, null, P, b).avisos, ["sin_competencia"]);
+  // Sin techo cargado, no cambia nada.
+  assert.equal(decidirVariacion(9000, null, { ...P, techoMargen: null }, b).nuevo, null);
+});
+
+test("con competencia: sube sin tope (lo pone la competencia), nunca baja del piso", () => {
+  const b = base(3.02);
+  const piso = ppm(b, 15);
+  assert.equal(decidirVariacion(9000, 40000, P, b).nuevo, Math.floor(40000 * 0.99));
+  const d = decidirVariacion(12000, piso - 500, P, b);
+  assert.equal(d.nuevo, piso);
+  assert.ok(d.avisos.includes("piso"));
+});
+
+test("referencia rara: menos del 40 % de la Clásica", () => {
+  const b = base(0.2);
+  assert.ok(decidirVariacion(4780, 170, P, b).avisos.includes("rara"));
+  assert.ok(!decidirVariacion(4780, 4500, P, b).avisos.includes("rara"));
+});

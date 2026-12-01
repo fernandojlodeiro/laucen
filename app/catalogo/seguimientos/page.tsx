@@ -28,9 +28,12 @@ export default async function Seguimientos({ searchParams }: { searchParams: Pro
   const soloVenta = sp.venta !== "todos";
   const rev = sp.rev === "revisado" || sp.rev === "todos" ? sp.rev : "pendiente";
   const q = sp.q?.trim() ?? "", comienza = sp.contiene !== "1";
-  const [todas, propuestas] = await Promise.all([
+  const [todas, propuestas, revisar] = await Promise.all([
     listaSeguimientos(s.org.id, { soloConSeguimiento: estado !== "sin_seguimiento" }),
     una<{ n: number }>("select count(distinct producto_id)::int n from seguimiento_ajuste where organizacion_id = $1 and estado = 'propuesto'", [s.org.id]).then((r) => r?.n ?? 0),
+    // «Para revisar» (Fer, 1/12): reglas con avisos que nadie miró todavía.
+    una<{ n: number }>(`select count(*)::int n from seguimiento_regla where organizacion_id = $1 and modo <> 'apagada' and cardinality(avisos) > 0
+                         and (avisos_vistos_ts is null or avisos_ts > avisos_vistos_ts)`, [s.org.id]).then((r) => r?.n ?? 0),
   ]);
   // Las notebooks, afuera de entrada (Fer, 22/10: con mucha plata en stock, irían todas primero).
   const sinNotebooks = sp.notebooks !== "0";
@@ -53,6 +56,7 @@ export default async function Seguimientos({ searchParams }: { searchParams: Pro
   return (
     <Pantalla titulo="Seguimientos"
       acciones={<>
+        <Link href="/catalogo/seguimientos/revisar" className={SUAVE} title="Productos con regla en el piso, sin competencia, con referencia rara o que cambió quién manda">Para revisar ({revisar})</Link>
         <Link href="/catalogo/seguimientos/propuestas" className={SUAVE} title="Lo que la regla de precio dejó esperando «Aplicar»">Propuestas pendientes ({propuestas})</Link>
         <Link href="/catalogo/seguimientos/importar" className={SUAVE}>Importar de Virtual Seller</Link>
         <Link href="/config/seguimiento" className={SUAVE} title="Cada cuánto se leen, tope de gasto, pausadas…">⚙ Configuración</Link>

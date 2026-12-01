@@ -110,6 +110,15 @@ alter table seguimiento_regla add column if not exists subir boolean not null de
 alter table seguimiento_regla add column if not exists techo numeric(16, 2) check (techo > 0);
 -- Piso por margen (Fer, 1/12): % mínimo de ganancia sobre el costo en dólares al dólar del día (null = piso fijo en pesos).
 alter table seguimiento_regla add column if not exists piso_margen_pct numeric(6, 2) check (piso_margen_pct >= 0 and piso_margen_pct < 1000);
+-- Techo sin competencia (Fer, 1/12): % sobre el costo al que va la Clásica cuando no queda ninguna seguida activa.
+alter table seguimiento_regla add column if not exists techo_margen_pct numeric(6, 2) check (techo_margen_pct >= 0 and techo_margen_pct < 1000);
+-- Pantalla «Para revisar» (Fer, 1/12): la referencia de la última revisión y los avisos (piso, sin_competencia, rara,
+-- cambio); avisos_ts = cuándo cambiaron, avisos_vistos_ts = cuándo una persona apretó «Revisado».
+alter table seguimiento_regla add column if not exists referencia_id bigint;
+alter table seguimiento_regla add column if not exists avisos text[] not null default '{}';
+alter table seguimiento_regla add column if not exists avisos_ts timestamptz;
+alter table seguimiento_regla add column if not exists avisos_vistos_ts timestamptz;
+alter table seguimiento_regla add column if not exists avisos_visto_por text;
 alter table seguimiento_regla enable row level security;
 select erp_politica_org('seguimiento_regla');
 

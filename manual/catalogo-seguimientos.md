@@ -2,7 +2,7 @@
 titulo: Seguimientos
 menu: Catálogo › Seguimientos
 ruta: /catalogo/seguimientos
-rutas: /catalogo/seguimientos, /catalogo/seguimientos/importar, /catalogo/seguimientos/propuestas
+rutas: /catalogo/seguimientos, /catalogo/seguimientos/importar, /catalogo/seguimientos/propuestas, /catalogo/seguimientos/revisar
 permiso: productos_ver
 resumen: El estado del precio de mercado de cada producto (confirmado, monitoreado sin confirmar o sin seguimiento) y los que tienen publicaciones seguidas solas por revisar.
 ---
@@ -45,6 +45,17 @@ En la pestaña **Seguimiento** del producto, arriba de todo, un recuadro dice **
 ### Propuestas pendientes
 
 **Propuestas pendientes (N)**, arriba a la derecha ([abrir](/catalogo/seguimientos/propuestas)), junta todo lo que la regla de precio (en «Proponer el cambio y esperar mi clic») dejó esperando: por producto y variación, la **Clásica** de hoy, la **propuesta**, el **cambio** en pesos y %, el **piso** de la regla (si es por margen sobre el costo, el de hoy, con el margen debajo), **contra quién** compara y desde cuándo espera; primero los cambios más grandes. En cada producto, **Aplicar** cambia la lista Clásicas (desde ahí, el esquema de precios lo lleva a las cuentas y planes) y **Descartar** la deja como está. Arriba a la derecha, **Aplicar todas** y **Descartar todas** (preguntan antes y corren de fondo).
+
+### Para revisar
+
+**Para revisar (N)**, arriba a la derecha ([abrir](/catalogo/seguimientos/revisar)), junta los productos con regla de precio en los que conviene que una persona mire algo. La regla los marca cada vez que se revisa:
+
+- **En el piso**: la competencia está más barata que tu piso (el margen mínimo sobre el costo), así que la regla no le puede ganar. Hay que ver si conviene bajar el margen, excluir a ese competidor o dejarlo así.
+- **Sin competencia (al techo)**: ninguna de las publicaciones seguidas está activa, así que la Clásica va al techo. Conviene buscar competencia nueva.
+- **Referencia rara**: la publicación que manda cuesta menos del 40 % de tu Clásica (suele ser otro producto, un pack o un precio de mentira) o más del triple del techo.
+- **Cambió quién manda**: la publicación de referencia es otra que en la revisión anterior (por ejemplo, porque la que mandaba se pausó).
+
+Arriba, pestañas por tipo de aviso con cuántos hay. Por producto: **Qué pasa** (los avisos y la última revisión de la regla), la **Clásica** de hoy, el **piso** y el **techo** de hoy (con su margen sobre el costo), la **referencia** (con la ↗ a Mercado Libre) y desde cuándo. **✓ Revisado** lo saca de la lista hasta que el aviso cambie. El SKU abre la pestaña Seguimiento del producto.
 
 ### Importar los seguimientos de Virtual Seller
 

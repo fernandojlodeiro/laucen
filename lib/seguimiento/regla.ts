@@ -15,31 +15,35 @@ import { guardarPrecio, precioDe } from "@/lib/precios";
 import { canalesMl } from "@/lib/precios-ml/datos";
 import { formatear } from "@/lib/moneda";
 
-import { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, pisoDe, techoDe, type ModoRegla, type ComoRegla, type BasePiso } from "@/lib/seguimiento/regla-calculo";
+import { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, decidirVariacion, type ModoRegla, type ComoRegla, type BasePiso, type Aviso } from "@/lib/seguimiento/regla-calculo";
 import { basesPiso } from "@/lib/seguimiento/piso";
 export { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, type ModoRegla, type ComoRegla };
+/** El techo con que arranca una regla nueva (Fer, 1/12): sin competencia, el doble del costo. */
+export const TECHO_MARGEN_GENERAL = 100;
 
 export type Regla = {
   modo: ModoRegla; contra: "mas_barato" | "una"; seguimientoId: number | null; como: ComoRegla; diferencia: number; piso: number | null; subir: boolean; techo: number | null;
   /** Piso por margen: % mínimo de ganancia sobre el costo (null = piso fijo en pesos). */
   pisoMargen: number | null;
+  /** Techo sin competencia: % sobre el costo (100 = el doble del costo). */
+  techoMargen: number | null;
   revisadaTs: Date | null; resultado: string | null;
 };
 
-const REGLA_VACIA: Regla = { modo: "apagada", contra: "mas_barato", seguimientoId: null, como: "pesos", diferencia: 0, piso: null, subir: false, techo: null, pisoMargen: null, revisadaTs: null, resultado: null };
+const REGLA_VACIA: Regla = { modo: "apagada", contra: "mas_barato", seguimientoId: null, como: "pesos", diferencia: 0, piso: null, subir: false, techo: null, pisoMargen: null, techoMargen: null, revisadaTs: null, resultado: null };
 
 export async function reglaDe(org: string, productoId: number): Promise<Regla> {
-  const r = await una<{ modo: ModoRegla; contra: "mas_barato" | "una"; seguimiento_id: number | null; como: ComoRegla; diferencia: number; piso: number | null; subir: boolean; techo: number | null; piso_margen_pct: number | null; revisada_ts: Date | null; resultado: string | null }>(`
-    select modo, contra, seguimiento_id::int, como, diferencia::float8, piso::float8, subir, techo::float8, piso_margen_pct::float8, revisada_ts, resultado
+  const r = await una<{ modo: ModoRegla; contra: "mas_barato" | "una"; seguimiento_id: number | null; como: ComoRegla; diferencia: number; piso: number | null; subir: boolean; techo: number | null; piso_margen_pct: number | null; techo_margen_pct: number | null; revisada_ts: Date | null; resultado: string | null }>(`
+    select modo, contra, seguimiento_id::int, como, diferencia::float8, piso::float8, subir, techo::float8, piso_margen_pct::float8, techo_margen_pct::float8, revisada_ts, resultado
       from seguimiento_regla where organizacion_id = $1 and producto_id = $2`, [org, productoId]);
-  return r ? { modo: r.modo, contra: r.contra, seguimientoId: r.seguimiento_id, como: r.como, diferencia: r.diferencia, piso: r.piso, subir: r.subir, techo: r.techo, pisoMargen: r.piso_margen_pct, revisadaTs: r.revisada_ts, resultado: r.resultado } : REGLA_VACIA;
+  return r ? { modo: r.modo, contra: r.contra, seguimientoId: r.seguimiento_id, como: r.como, diferencia: r.diferencia, piso: r.piso, subir: r.subir, techo: r.techo, pisoMargen: r.piso_margen_pct, techoMargen: r.techo_margen_pct, revisadaTs: r.revisada_ts, resultado: r.resultado } : REGLA_VACIA;
 }
 
 export async function guardarRegla(org: string, productoId: number, r: Omit<Regla, "revisadaTs" | "resultado">): Promise<void> {
   if (r.pisoMargen != null && !(r.pisoMargen >= 0 && r.pisoMargen < 1000)) throw new ErrorErp("El margen mínimo va de 0 % a 999 % sobre el costo.");
   if (r.modo !== "apagada" && r.pisoMargen == null && !(r.piso && r.piso > 0)) throw new ErrorErp("Para prenderla, cargá el piso: el margen mínimo sobre el costo o el precio más bajo al que puede llegar la Clásica.");
-  if (r.modo !== "apagada" && r.subir && !(r.techo && r.techo > 0)) throw new ErrorErp("Para que también suba, cargá el techo: el precio más alto al que puede llegar la Clásica.");
-  if (r.pisoMargen == null && r.subir && r.techo != null && r.piso != null && r.techo < r.piso) throw new ErrorErp("El techo tiene que ser mayor que el piso.");
+  if (r.techoMargen != null && !(r.techoMargen >= 0 && r.techoMargen < 1000)) throw new ErrorErp("El techo va de 0 % a 999 % sobre el costo.");
+  if (r.techoMargen != null && r.pisoMargen != null && r.techoMargen < r.pisoMargen) throw new ErrorErp("El techo (sin competencia) tiene que ser mayor que el margen mínimo del piso.");
   if (r.contra === "una" && !r.seguimientoId) throw new ErrorErp("Elegí contra qué publicación se compara.");
   if (r.como === "pct" && r.diferencia >= 100) throw new ErrorErp("El porcentaje tiene que ser menor a 100.");
   if (r.contra === "una") {
@@ -47,12 +51,12 @@ export async function guardarRegla(org: string, productoId: number, r: Omit<Regl
     if (!ok) throw new ErrorErp("Esa publicación ya no se sigue.");
   }
   await consulta(`
-    insert into seguimiento_regla (organizacion_id, producto_id, modo, contra, seguimiento_id, como, diferencia, piso, subir, techo, piso_margen_pct)
-    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    insert into seguimiento_regla (organizacion_id, producto_id, modo, contra, seguimiento_id, como, diferencia, piso, subir, techo, piso_margen_pct, techo_margen_pct)
+    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
     on conflict (organizacion_id, producto_id) do update set modo = excluded.modo, contra = excluded.contra, seguimiento_id = excluded.seguimiento_id,
       como = excluded.como, diferencia = excluded.diferencia, piso = excluded.piso,
-      subir = excluded.subir, techo = excluded.techo, piso_margen_pct = excluded.piso_margen_pct, actualizado_ts = now()`,
-    [org, productoId, r.modo, r.contra, r.contra === "una" ? r.seguimientoId : null, r.como, r.como === "igual" ? 0 : r.diferencia, r.piso, r.subir, r.techo, r.pisoMargen]);
+      subir = excluded.subir, techo = excluded.techo, piso_margen_pct = excluded.piso_margen_pct, techo_margen_pct = excluded.techo_margen_pct, actualizado_ts = now()`,
+    [org, productoId, r.modo, r.contra, r.contra === "una" ? r.seguimientoId : null, r.como, r.como === "igual" ? 0 : r.diferencia, r.piso, r.subir, r.techo, r.pisoMargen, r.techoMargen]);
   // Al apagarla o pasarla a automático, lo que esperaba el clic ya no corre.
   if (r.modo !== "propuesta") await reemplazarPropuestas(org, productoId);
 }
@@ -70,10 +74,10 @@ async function listaClasica(org: string): Promise<number> {
 
 /** La referencia: la más barata de las seguidas activas (o la elegida), con lo último leído. Si la elegida dejó de estar
  *  activa (pausada, terminada, excluida), la regla sigue con la más barata de las que quedan (Fer, 14/10) y lo dice. */
-async function referenciaDe(org: string, productoId: number, r: Regla): Promise<{ precio: number; texto: string } | null> {
+async function referenciaDe(org: string, productoId: number, r: Regla): Promise<{ id: number; precio: number; texto: string } | null> {
   const elegida = r.contra === "una" ? r.seguimientoId : null;
-  const f = await una<{ precio: number; vendedor: string | null; item_id: string; es_elegida: boolean }>(`
-    select precio::float8, vendedor, item_id, id = $3 es_elegida from seguimiento_pub
+  const f = await una<{ id: number; precio: number; vendedor: string | null; item_id: string; es_elegida: boolean }>(`
+    select id::int, precio::float8, vendedor, item_id, id = $3 es_elegida from seguimiento_pub
      where organizacion_id = $1 and producto_id = $2 and estado = 'activa' and precio is not null and coalesce(moneda, 'ARS') = 'ARS'
        -- Las excluidas a mano y las internacionales no cuentan (Fer, 12/10).
        and not excluido and not coalesce(internacional, false)
@@ -82,7 +86,7 @@ async function referenciaDe(org: string, productoId: number, r: Regla): Promise<
      order by id = $3 desc nulls last, precio limit 1`, [org, productoId, elegida]);
   if (!f) return null;
   const texto = `${f.vendedor ?? f.item_id} a ${formatear(f.precio, "ARS")}`;
-  return { precio: f.precio, texto: elegida && !f.es_elegida ? `${texto} (la elegida no está activa: se usa la más barata que sigue)` : texto };
+  return { id: f.id, precio: f.precio, texto: elegida && !f.es_elegida ? `${texto} (la elegida no está activa: se usa la más barata que sigue)` : texto };
 }
 
 const fmt = (n: number) => formatear(n, "ARS");
@@ -92,36 +96,52 @@ export function textoPiso(margen: number, b: BasePiso): string {
   return `${margen.toLocaleString("es-AR")} % sobre el costo de ${formatear(b.costoUsd, "USD")} al dólar de ${fmt(b.tc)}`;
 }
 
-/** Revisa la regla de un producto con lo último leído y hace lo que corresponda. Devuelve lo que pasó, en criollo. */
+/** Revisa la regla de un producto con lo último leído y hace lo que corresponda. Devuelve lo que pasó, en criollo.
+ *  Deja también los avisos para la pantalla «Para revisar» (en el piso, sin competencia, referencia rara, cambió quién
+ *  manda): un aviso nuevo, o uno que cambió, vuelve a pedir que una persona lo mire. */
 export async function revisarRegla(org: string, productoId: number, usuario: string | null = null): Promise<string> {
   const r = await reglaDe(org, productoId);
   if (r.modo === "apagada") return "La regla está apagada.";
-  const anotar = async (t: string) => {
-    await consulta("update seguimiento_regla set revisada_ts = now(), resultado = $3 where organizacion_id = $1 and producto_id = $2", [org, productoId, t]);
-    return t;
-  };
   const ref = await referenciaDe(org, productoId, r);
-  if (!ref) return anotar(r.contra === "una" ? "Ni la publicación elegida ni ninguna otra de las seguidas está activa con precio leído: no se cambió nada." : "Ninguna de las seguidas está activa con precio leído: no se cambió nada.");
-  const objetivo = objetivoDe(ref.precio, r.como, r.diferencia);
   const lista = await listaClasica(org);
   const variaciones = await consulta<{ id: number; sku: string }>(
     "select id::int, sku from variacion where organizacion_id = $1 and producto_id = $2 and estado <> 'archivada' order by id", [org, productoId]);
   const cambios: { variacion: number; sku: string; antes: number; nuevo: number; usd: number | null }[] = [];
   const notas: string[] = [];
-  const bases = r.pisoMargen != null ? await basesPiso(org, variaciones.map((v) => v.id)) : new Map<number, BasePiso | null>();
+  const avisos = new Set<Aviso | "cambio">();
+  const bases = r.pisoMargen != null || r.techoMargen != null ? await basesPiso(org, variaciones.map((v) => v.id)) : new Map<number, BasePiso | null>();
   for (const v of variaciones) {
     const p = await precioDe(org, v.id, lista);
     if (!p) { notas.push(`${v.sku}: no tiene precio en la lista`); continue; }
-    const piso = pisoDe(r, bases.get(v.id));
-    if (!piso) { notas.push(`${v.sku}: no tiene costo en dólares, no se puede calcular el piso`); continue; }
-    if (r.pisoMargen != null) notas.push(`${v.sku}: piso ${fmt(piso)} (${textoPiso(r.pisoMargen, bases.get(v.id)!)})`);
-    const d = decidir(p.lista.ars, objetivo, piso, r.subir ? techoDe(r.techo, piso) : null);
+    const b = bases.get(v.id);
+    const d = decidirVariacion(p.lista.ars, ref?.precio ?? null, r, b);
+    d.avisos.forEach((a) => avisos.add(a));
+    if (d.piso == null) { notas.push(`${v.sku}: ${d.motivo}`); continue; }
+    const deDonde = [r.pisoMargen != null && b ? `piso ${fmt(d.piso)} (${textoPiso(r.pisoMargen, b)})` : null,
+      !ref && d.techo != null && r.techoMargen != null && b ? `techo ${fmt(d.techo)} (${textoPiso(r.techoMargen, b)})` : null].filter(Boolean).join(", ");
+    if (deDonde) notas.push(`${v.sku}: ${deDonde}`);
     if (d.nuevo == null) { notas.push(`${v.sku}: ${d.motivo} (${fmt(p.lista.ars)})`); continue; }
-    // Un producto con precio en dólares sigue en dólares: se baja en la misma proporción.
+    // Un producto con precio en dólares sigue en dólares: se cambia en la misma proporción.
     cambios.push({ variacion: v.id, sku: v.sku, antes: p.lista.ars, nuevo: d.nuevo, usd: p.monedaOrigen === "USD" && p.lista.ars > 0 ? p.lista.usd * d.nuevo / p.lista.ars : null });
     if (d.motivo) notas.push(`${v.sku}: ${d.motivo}`);
   }
-  const base = `Referencia: ${ref.texto}; objetivo ${fmt(objetivo)}.`;
+  const textoRef = ref ? ref.texto : "sin competencia activa";
+  const base = ref ? `Referencia: ${ref.texto}; objetivo ${fmt(objetivoDe(ref.precio, r.como, r.diferencia))}.`
+    : `Ninguna de las seguidas está activa con precio leído${r.techoMargen != null ? ": la Clásica va al techo" : ""}.`;
+  // ¿Cambió quién manda? (contra la referencia de la revisión anterior; la primera vez no cuenta).
+  const antes = await una<{ referencia_id: number | null; avisos: string[]; avisos_ts: Date | null; avisos_vistos_ts: Date | null }>(
+    "select referencia_id::int, avisos, avisos_ts, avisos_vistos_ts from seguimiento_regla where organizacion_id = $1 and producto_id = $2", [org, productoId]);
+  const cambioRef = !!antes && antes.referencia_id != null && antes.referencia_id !== (ref?.id ?? null);
+  const pendiente = (antes?.avisos ?? []).includes("cambio") && (!antes?.avisos_vistos_ts || (antes.avisos_ts && antes.avisos_ts > antes.avisos_vistos_ts));
+  if (cambioRef || pendiente) avisos.add("cambio");
+  const lista2 = [...avisos].sort();
+  const igual = JSON.stringify(lista2) === JSON.stringify([...(antes?.avisos ?? [])].sort());
+  const anotar = async (t: string) => {
+    await consulta(`update seguimiento_regla set revisada_ts = now(), resultado = $3, referencia_id = $4, avisos = $5,
+                           avisos_ts = case when $6 then avisos_ts else now() end
+                     where organizacion_id = $1 and producto_id = $2`, [org, productoId, t, ref?.id ?? null, lista2, igual && !cambioRef]);
+    return t;
+  };
   // Lo que esperaba el clic y ya no vale, se reemplaza por lo de hoy.
   await reemplazarPropuestas(org, productoId);
   if (!cambios.length) return anotar(`${base} No hace falta cambiar${notas.length ? ` (${notas.join("; ")})` : ""}.`);
@@ -130,17 +150,24 @@ export async function revisarRegla(org: string, productoId: number, usuario: str
       if (r.modo === "automatico") {
         // Lo cambió la regla sola: sin usuario (el historial dice «Regla de seguimiento, automática»).
         await guardarPrecio(org, { listaId: lista, variacionId: x.variacion, importe: x.usd ?? x.nuevo, moneda: x.usd != null ? "USD" : "ARS", usuarioId: null,
-          origen: "seguimiento", motivo: `Automático: referencia ${ref.texto}` }, c);
+          origen: "seguimiento", motivo: `Automático: ${ref ? `referencia ${textoRef}` : "sin competencia activa, al techo"}` }, c);
       }
       await c.query(`insert into seguimiento_ajuste (organizacion_id, producto_id, variacion_id, lista_id, antes_ars, nuevo_ars, referencia, modo, estado, resuelto_ts, usuario_id)
                      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-        [org, productoId, x.variacion, lista, x.antes, x.nuevo, ref.texto, r.modo, r.modo === "automatico" ? "aplicado" : "propuesto", r.modo === "automatico" ? new Date() : null, usuario]);
+        [org, productoId, x.variacion, lista, x.antes, x.nuevo, ref ? textoRef : "Sin competencia activa: al techo", r.modo, r.modo === "automatico" ? "aplicado" : "propuesto", r.modo === "automatico" ? new Date() : null, usuario]);
     }
   });
   const detalle = cambios.map((x) => `${x.sku} de ${fmt(x.antes)} a ${fmt(x.nuevo)}`).join("; ");
   return anotar(r.modo === "automatico"
     ? `${base} Se cambió la Clásica: ${detalle}.`
     : `${base} Propuesto cambiar la Clásica: ${detalle}. Espera «Aplicar».`);
+}
+
+/** «Revisado» de la pantalla «Para revisar»: una persona miró los avisos de la regla de este producto. */
+export async function marcarAvisosVistos(org: string, productoIds: number[], usuario: string | null): Promise<number> {
+  const r = await consulta("update seguimiento_regla set avisos_vistos_ts = now(), avisos_visto_por = $3 where organizacion_id = $1 and producto_id = any($2::bigint[]) returning producto_id",
+    [org, productoIds, usuario]);
+  return r.length;
 }
 
 /** «Aplicar»: lo propuesto pasa a la lista de precios (desde ahí, el esquema lo lleva a Mercado Libre). */

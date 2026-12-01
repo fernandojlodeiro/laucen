@@ -37,7 +37,10 @@ export type Candidata = { id: number; nombre: string; precio: number | null; est
 export type Parametros = { contra: "mas_barato" | "una"; seguimientoId: number | null; como: ComoRegla; diferencia: number; piso: number | null; subir: boolean; techo: number | null;
   /** Piso por margen (Fer, 1/12): el % mínimo de ganancia sobre el costo. Con esto, el piso de cada variación se calcula con su costo
    *  en dólares al dólar del día (y lo que cobra Mercado Libre) y `piso` no se usa. */
-  pisoMargen?: number | null };
+  pisoMargen?: number | null;
+  /** Techo por margen (Fer, 1/12): sin ninguna competencia activa, la Clásica va al precio que deja este % sobre el costo
+   *  (100 = el doble del costo). Con competencia no hay techo: lo pone el competidor que sigue. */
+  techoMargen?: number | null };
 
 // ── Piso por margen sobre el costo (Fer, 1/12) ─────────────────────────────
 // El piso es el precio de la Clásica más bajo que, después de lo que cobra Mercado Libre (comisión de la Clásica, cargo
@@ -97,21 +100,47 @@ export type Simulacion = {
   filas: { sku: string; actual: number | null; nuevo: number | null; motivo: string }[];
 };
 
-/** Qué haría la regla con cada Clásica, con estos parámetros (sin el piso, no cambia nada). Pura. */
+/** Lo que pide mirar una persona (pantalla «Para revisar»): la competencia está más barata que el piso, no queda
+ *  competencia activa (la Clásica va al techo) o la referencia tiene un precio raro. */
+export type Aviso = "piso" | "sin_competencia" | "rara";
+export const AVISOS: Record<Aviso | "cambio", string> = {
+  piso: "En el piso", sin_competencia: "Sin competencia (al techo)", rara: "Referencia rara", cambio: "Cambió quién manda",
+};
+
+export type Decision = { nuevo: number | null; motivo: string; piso: number | null; techo: number | null; objetivo: number | null; avisos: Aviso[] };
+
+/** Qué hace la regla con la Clásica de una variación (la usan la regla, la vista previa y los informes). Pura.
+ *  · Con referencia: baja o sube hacia el objetivo, nunca debajo del piso. Con techo por margen no hay tope para subir
+ *    (lo pone la competencia); con el techo viejo en pesos, ése.
+ *  · Sin competencia activa y con techo por margen: va al techo. */
+export function decidirVariacion(actual: number, referencia: number | null, p: Parametros, base: BasePiso | null | undefined): Decision {
+  const piso = pisoDe(p, base);
+  if (!piso) return { nuevo: null, motivo: p.pisoMargen != null ? "sin costo en dólares: no se puede calcular el piso" : "falta el piso", piso: null, techo: null, objetivo: null, avisos: [] };
+  const techo = p.techoMargen != null && base ? Math.max(pisoPorMargen(base, p.techoMargen), piso) : null;
+  if (referencia == null) {
+    if (techo == null) return { nuevo: null, motivo: "sin competencia activa", piso, techo, objetivo: null, avisos: ["sin_competencia"] };
+    return { nuevo: actual === techo ? null : techo, motivo: actual === techo ? "sin competencia activa: ya está en el techo" : "sin competencia activa: va al techo",
+      piso, techo, objetivo: techo, avisos: ["sin_competencia"] };
+  }
+  const objetivo = objetivoDe(referencia, p.como, p.como === "igual" ? 0 : p.diferencia);
+  const tope = !p.subir ? null : p.techoMargen != null ? Number.POSITIVE_INFINITY : techoDe(p.techo, piso);
+  const d = decidir(actual, objetivo, piso, tope);
+  const avisos: Aviso[] = [];
+  if (objetivo < piso) avisos.push("piso");
+  // Rara: menos del 40 % de la Clásica de hoy (otro producto, un pack, un precio de mentira) o más del triple del techo.
+  if (referencia < actual * 0.4 || (techo != null && referencia > techo * 3)) avisos.push("rara");
+  return { ...d, piso, techo, objetivo, avisos };
+}
+
+/** Qué haría la regla con cada Clásica, con estos parámetros. Pura. */
 export function simular(clasicas: { sku: string; ars: number | null; base?: BasePiso | null }[], candidatas: Candidata[], p: Parametros): Simulacion {
   const ref = referenciaEntre(candidatas, p);
-  if (!ref) return { referencia: null, objetivo: null, filas: clasicas.map((c) => ({ sku: c.sku, actual: c.ars, nuevo: null, motivo: "sin referencia" })) };
-  const objetivo = objetivoDe(ref.precio!, p.como, p.como === "igual" ? 0 : p.diferencia);
-  return {
-    referencia: ref, objetivo,
-    filas: clasicas.map((c) => {
-      if (c.ars == null) return { sku: c.sku, actual: null, nuevo: null, motivo: "sin precio en la lista" };
-      const piso = pisoDe(p, c.base);
-      if (!piso) return { sku: c.sku, actual: c.ars, nuevo: null, motivo: p.pisoMargen ? "sin costo en dólares: no se puede calcular el piso" : "falta el piso" };
-      const d = decidir(c.ars, objetivo, piso, p.subir ? techoDe(p.techo, piso) : null);
-      return { sku: c.sku, actual: c.ars, nuevo: d.nuevo, motivo: d.motivo };
-    }),
-  };
+  const filas = clasicas.map((c) => {
+    if (c.ars == null) return { sku: c.sku, actual: null, nuevo: null, motivo: "sin precio en la lista" };
+    const d = decidirVariacion(c.ars, ref?.precio ?? null, p, c.base);
+    return { sku: c.sku, actual: c.ars, nuevo: d.nuevo, motivo: d.motivo };
+  });
+  return { referencia: ref, objetivo: ref ? objetivoDe(ref.precio!, p.como, p.como === "igual" ? 0 : p.diferencia) : null, filas };
 }
 
 /** El piso de una variación: por margen (con su costo al dólar del día) o el fijo en pesos. null si no se puede. Pura. */

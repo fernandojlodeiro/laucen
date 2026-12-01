@@ -708,10 +708,23 @@ async function leerUserProduct(cuenta: CuentaMl, s: Seguida): Promise<boolean> {
 export async function leerSeguidas(org: string, o: { productoId?: number; todas?: boolean; ids?: number[] } = {}): Promise<{ catalogo: number; comunes: number; sinPresupuesto: number }> {
   const { frecuenciaDias, pausadasDias, pausadasMeses } = await configSeguimiento(org);
   const seguidas = await consulta<Seguida>(`
+    -- Las que importan para una regla prendida (Fer, 1/12): la elegida, las 3 más baratas de las que cuentan y las de
+    -- catálogo (gratis) se leen todos los días, así una pausa se ve al día siguiente y la regla pasa a la que sigue. Las
+    -- pausadas de esos productos, cada semana (por si vuelven).
+    with regla as (select producto_id, seguimiento_id from seguimiento_regla where organizacion_id = $1 and modo <> 'apagada'),
+    rango as (select sp.id, row_number() over (partition by sp.producto_id order by sp.precio) n from seguimiento_pub sp join regla r on r.producto_id = sp.producto_id
+               where sp.organizacion_id = $1 and sp.estado = 'activa' and sp.precio is not null and coalesce(sp.moneda, 'ARS') = 'ARS'
+                 and not sp.excluido and not coalesce(sp.internacional, false) and sp.confirmada),
+    diaria as (select sp.id, sp.estado = 'pausada' pausada from seguimiento_pub sp join regla r on r.producto_id = sp.producto_id
+                where sp.organizacion_id = $1 and (sp.id = r.seguimiento_id or sp.catalogo_id is not null or sp.estado = 'pausada'
+                      or sp.id in (select id from rango where n <= 3)))
     select sp.id::int, sp.item_id, sp.catalogo_id, sp.permalink, sp.producto_id::int, sp.vendedor_id::float8 vendedor_id from seguimiento_pub sp
+     left join diaria d on d.id = sp.id
      where sp.organizacion_id = $1 and ($2::bigint is null or sp.producto_id = $2) and ($5::bigint[] is null or sp.id = any($5::bigint[]))
-       -- Las pausadas de la competencia, cada «pausadas_dias» (Fer, 22/10).
-       and ($3 or sp.leido_ts is null or sp.leido_ts < now() - make_interval(days => case when sp.estado = 'pausada' then $7::int else $4::int end) + interval '2 hours')
+       -- Las pausadas de la competencia, cada «pausadas_dias» (Fer, 22/10); las de un producto con regla, cada 7 como mucho.
+       and ($3 or sp.leido_ts is null or sp.leido_ts < now() - make_interval(days => case
+              when sp.estado = 'pausada' then case when d.id is not null then least($7::int, 7) else $7::int end
+              when d.id is not null then 1 else $4::int end) + interval '2 hours')
        -- Lo que falló hace poco no se reintenta enseguida (salvo pedido a mano).
        and ($3 or sp.intento_ts is null or sp.intento_ts < now() - interval '20 hours')
        -- En la vuelta sola, las que cuestan (las comunes, con Apify) sólo de productos a la venta: con publicación activa

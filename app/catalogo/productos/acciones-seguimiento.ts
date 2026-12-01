@@ -119,6 +119,7 @@ export async function accionGuardarRegla(fd: FormData) {
       subir: fd.get("subir") === "1",
       techo: numero(fd, "techo"),
       pisoMargen: numero(fd, "piso_margen"),
+      techoMargen: numero(fd, "techo_margen"),
     });
     const r = await revisarRegla(s.org.id, pid, s.usuario.id);
     revalidatePath(`/catalogo/productos/${pid}`);

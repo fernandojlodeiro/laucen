@@ -8,8 +8,8 @@ import { vistaRegla, MODOS_REGLA, COMO_REGLA } from "@/lib/seguimiento/regla";
 import { BotonesFicha, Dato, Estado, TituloSeccion, CAJA, CAMPO, ETIQUETA } from "@/app/componentes/erp";
 import CampoNumero from "@/app/componentes/CampoNumero";
 import { PRIMARIO, SUAVE } from "@/app/botones";
-import { simular, pisoDe, type Candidata } from "@/lib/seguimiento/regla-calculo";
-import { textoPiso } from "@/lib/seguimiento/regla";
+import { simular, pisoDe, pisoPorMargen, type Candidata } from "@/lib/seguimiento/regla-calculo";
+import { textoPiso, TECHO_MARGEN_GENERAL } from "@/lib/seguimiento/regla";
 import ResultadoRegla from "./ResultadoRegla";
 import VistaPreviaRegla from "./VistaPreviaRegla";
 import { accionGuardarRegla, accionRevisarRegla, accionAplicarPropuesta, accionDescartarPropuesta } from "@/app/catalogo/productos/acciones-seguimiento";
@@ -43,7 +43,10 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
   const base0 = v.clasicas[0]?.base ?? null;
   const pisoHoy = pisoDe(r, base0);
   // Una regla nueva arranca con el margen mínimo general (Fer, 1/12: 15 % sobre el costo).
-  const margenForm = r.pisoMargen ?? (r.modo === "apagada" && r.piso == null ? MARGEN_MINIMO_GENERAL : null);
+  const nueva = r.modo === "apagada" && r.piso == null && r.pisoMargen == null;
+  const margenForm = r.pisoMargen ?? (nueva ? MARGEN_MINIMO_GENERAL : null);
+  const techoForm = r.techoMargen ?? (nueva ? TECHO_MARGEN_GENERAL : null);
+  const techoHoy = r.techoMargen != null && base0 ? Math.max(pisoPorMargen(base0, r.techoMargen), pisoHoy ?? 0) : null;
 
   return (
     <>
@@ -63,7 +66,7 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
       </TituloSeccion>
       <p className="text-[11px] text-[#5C6B76] mb-3">
         Baja el precio de la <b>lista Clásicas</b> de este producto según lo que cobran las publicaciones que seguís. No toca Mercado Libre: desde la
-        lista, el esquema de precios lo lleva a todas las cuentas y todos los planes. Baja hasta el objetivo sin pasar el piso; con «También subir», sube hasta el objetivo sin pasar el techo. Se revisa sola después de cada lectura y al grabar la regla; «Revisar ahora» la recalcula en el momento con lo ya leído (sin gastar). Sólo mira las seguidas <b>revisadas</b>: las 🤖 automáticas sin revisar no cuentan.
+        lista, el esquema de precios lo lleva a todas las cuentas y todos los planes. Baja hasta el objetivo sin pasar el piso; con «También subir», también sube hasta el objetivo. Si no queda ninguna seguida activa, va al techo. Se revisa sola después de cada lectura y al grabar la regla; «Revisar ahora» la recalcula en el momento con lo ya leído (sin gastar). Sólo mira las seguidas <b>revisadas</b>: las 🤖 automáticas sin revisar no cuentan.
       </p>
 
       {editando ? (
@@ -98,14 +101,14 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
             <span className="block text-[10px] text-[#5C6B76] mt-0.5">Sólo si el margen está vacío. Para prenderla hace falta uno de los dos.</span>
           </label>
           <label className="flex items-start gap-2 text-xs sm:col-span-2">
-            <input type="checkbox" name="subir" value="1" defaultChecked={r.subir} className="h-4 w-4 mt-px shrink-0 accent-[#16577F]" />
+            <input type="checkbox" name="subir" value="1" defaultChecked={nueva || r.subir} className="h-4 w-4 mt-px shrink-0 accent-[#16577F]" />
             <span><b>También subir</b>
-              <span className="block text-[11px] text-[#5C6B76]">Si el que seguís sube su precio (o el más barato pasa a ser uno más caro), la Clásica sube hasta el objetivo, nunca por encima del techo.</span>
+              <span className="block text-[11px] text-[#5C6B76]">Si el que seguís sube su precio (o el más barato se pausa y pasa a mandar uno más caro), la Clásica sube hasta el objetivo. El tope lo pone la competencia que sigue.</span>
             </span>
           </label>
-          <label><span className={ETIQUETA}>Techo: la Clásica nunca sube de</span>
-            <CampoNumero name="techo" valor={r.techo} tipo="pesos" className={`${CAMPO} w-full`} />
-            <span className="block text-[10px] text-[#5C6B76] mt-0.5">Obligatorio si «También subir» está tildada.</span>
+          <label><span className={ETIQUETA}>Techo sin competencia: % sobre el costo</span>
+            <CampoNumero name="techo_margen" valor={techoForm} tipo="pct" className={`${CAMPO} w-full`} />
+            <span className="block text-[10px] text-[#5C6B76] mt-0.5">Si no queda ninguna seguida activa, la Clásica va al precio que deja este % sobre el costo (100 % = el doble del costo). Vacío: sin competencia no cambia nada.</span>
           </label>
         </form>
         {/* Al lado, mientras se cambian los campos: qué haría el sistema (sin grabar). */}
@@ -125,7 +128,12 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
           <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" checked={r.subir} disabled readOnly className="h-4 w-4 shrink-0 accent-[#16577F]" /> También subir
           </label>
-          <Dato etiqueta="Techo: la Clásica nunca sube de" numero>{r.subir && r.techo != null ? pesos(r.techo) : null}</Dato>
+          {r.techoMargen != null ? (
+            <Dato etiqueta={`Techo sin competencia: ${r.techoMargen.toLocaleString("es-AR")} % sobre el costo (hoy)`} numero
+              ayuda={base0 ? `${textoPiso(r.techoMargen, base0)}.` : undefined}>{techoHoy != null ? pesos(techoHoy) : "sin costo en dólares"}</Dato>
+          ) : (
+            <Dato etiqueta="Techo: la Clásica nunca sube de" numero>{r.subir && r.techo != null ? pesos(r.techo) : null}</Dato>
+          )}
         </div>
       )}
 

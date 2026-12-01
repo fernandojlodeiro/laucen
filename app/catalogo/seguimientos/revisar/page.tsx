@@ -1,0 +1,116 @@
+// Catálogo › Seguimientos › Para revisar (pedido de Fer, 1/12): los productos con regla de precio en los que una persona
+// tiene que mirar algo: la competencia está más barata que el piso (no se le puede ganar), no queda competencia activa
+// (la Clásica va al techo), la referencia tiene un precio raro o cambió quién manda. Los avisos los deja la regla cada vez
+// que se revisa (lib/seguimiento/regla.ts); «Revisado» saca el producto de la lista hasta que el aviso cambie.
+
+import Link from "next/link";
+import { consulta } from "@/lib/erp/base";
+import FotosProducto from "@/app/componentes/FotosProducto";
+import TituloCorto from "@/app/componentes/TituloCorto";
+import Pestanas from "@/app/componentes/Pestanas";
+import { entrarErp, Pantalla, Avisos, Estado, CAJA_TABLA, TABLA, THEAD, TH, THN, TR, TD, TDN } from "@/app/componentes/erp";
+import { SUAVE } from "@/app/botones";
+import { basesPiso } from "@/lib/seguimiento/piso";
+import { AVISOS, pisoDe, pisoPorMargen, type Aviso } from "@/lib/seguimiento/regla-calculo";
+import { formatearNumero } from "@/lib/numeros";
+import { fechaHora } from "@/app/ventas/formato";
+import { accionAvisoRevisado } from "./acciones";
+
+export const dynamic = "force-dynamic";
+
+const pesos = (n: number | null) => (n == null ? "—" : `$ ${formatearNumero(Math.round(n), "pesos")}`);
+const TONO: Record<Aviso | "cambio", "rojo" | "amarillo" | "azul" | "gris"> = { piso: "rojo", sin_competencia: "amarillo", rara: "amarillo", cambio: "azul" };
+
+type Fila = {
+  producto_id: number; variacion_id: number; sku: string; titulo: string; fotos: string[] | null; modo: string; avisos: (Aviso | "cambio")[];
+  avisos_ts: Date | null; resultado: string | null; clasica: number | null; piso: number | null; piso_margen: number | null; techo_margen: number | null;
+  ref_vendedor: string | null; ref_precio: number | null; ref_permalink: string | null; ref_item: string | null;
+};
+
+export default async function ParaRevisar({ searchParams }: { searchParams: Promise<{ ver?: string; ok?: string; error?: string }> }) {
+  const s = await entrarErp("productos_ver");
+  const sp = await searchParams;
+  const filas = await consulta<Fila>(`
+    with lista as (select id from lista_precios where organizacion_id = $1
+                    order by lower(nombre) in ('clásicas', 'clasicas', 'clásica', 'clasica') desc, orden, id limit 1)
+    select r.producto_id::int, va.id::int variacion_id, va.sku, p.titulo, r.modo, r.avisos, r.avisos_ts, r.resultado,
+           (select array_agg(pf.url order by pf.orden, pf.id) from producto_foto pf where pf.producto_id = p.id) fotos,
+           (select pd.lista_ars from lista, precio_de($1, va.id, lista.id) pd)::float8 clasica,
+           r.piso::float8 piso, r.piso_margen_pct::float8 piso_margen, r.techo_margen_pct::float8 techo_margen,
+           sp.vendedor ref_vendedor, sp.precio::float8 ref_precio, sp.permalink ref_permalink, sp.item_id ref_item
+      from seguimiento_regla r
+      join producto p on p.id = r.producto_id
+      join variacion va on va.producto_id = p.id and va.es_default
+      left join seguimiento_pub sp on sp.id = r.referencia_id
+     where r.organizacion_id = $1 and r.modo <> 'apagada' and cardinality(r.avisos) > 0
+       and (r.avisos_vistos_ts is null or r.avisos_ts > r.avisos_vistos_ts)
+     order by r.avisos_ts desc nulls last, va.sku`, [s.org.id]);
+  // Piso y techo de hoy (costo en dólares al dólar del día), como los calcula la regla.
+  const bases = await basesPiso(s.org.id, filas.map((f) => f.variacion_id));
+  const tipos = Object.keys(AVISOS) as (Aviso | "cambio")[];
+  const ver = tipos.includes(sp.ver as Aviso) ? (sp.ver as Aviso | "cambio") : null;
+  const muestra = ver ? filas.filter((f) => f.avisos.includes(ver)) : filas;
+
+  return (
+    <Pantalla titulo={`Para revisar (${filas.length})`} camino={[{ texto: "Para revisar" }]}
+      subtitulo="Productos con regla de precio en los que conviene que una persona mire: la competencia está más barata que tu piso, no queda competencia activa (la Clásica va al techo), la referencia tiene un precio raro o cambió quién manda. «Revisado» lo saca de la lista hasta que cambie algo.">
+      <Avisos sp={sp} />
+      <Pestanas items={[
+        { href: "/catalogo/seguimientos/revisar", texto: "Todos", cuenta: filas.length, activa: !ver },
+        ...tipos.map((t) => ({ href: `/catalogo/seguimientos/revisar?ver=${t}`, texto: AVISOS[t], cuenta: filas.filter((f) => f.avisos.includes(t)).length, activa: ver === t })),
+      ]} />
+      <div className={CAJA_TABLA}>
+        <table className={TABLA}>
+          <thead className={THEAD}>
+            <tr><th className={TH}>Producto</th><th className={TH}>Qué pasa</th><th className={THN} title="La Clásica de hoy">Clásica</th>
+              <th className={THN} title="La regla nunca baja de acá (margen mínimo sobre el costo, al dólar de hoy)">Piso</th>
+              <th className={THN} title="Adonde va la Clásica si no queda competencia activa">Techo</th>
+              <th className={TH} title="La publicación que manda hoy">Referencia</th><th className={THN}>Desde</th><th /></tr>
+          </thead>
+          <tbody>
+            {muestra.length === 0 && <tr><td colSpan={8} className={`${TD} text-[#5C6B76]`}>No hay nada para revisar.</td></tr>}
+            {muestra.map((f) => {
+              const b = bases.get(f.variacion_id);
+              const piso = pisoDe({ piso: f.piso, pisoMargen: f.piso_margen }, b);
+              const techo = f.techo_margen != null && b ? Math.max(pisoPorMargen(b, f.techo_margen), piso ?? 0) : null;
+              return (
+                <tr key={f.producto_id} className={TR}>
+                  <td className={`${TD} max-w-80`}>
+                    <span className="inline-flex items-center gap-2 align-middle">
+                      <FotosProducto fotos={f.fotos} titulo={f.titulo} />
+                      <Link href={`/catalogo/productos/${f.producto_id}?seccion=seguimiento`} className="font-mono text-[#16577F] hover:underline whitespace-nowrap">{f.sku}</Link>
+                    </span>
+                    <TituloCorto titulo={f.titulo} />
+                  </td>
+                  <td className={TD}>
+                    <span className="flex flex-wrap gap-1">{f.avisos.map((a) => <Estado key={a} texto={AVISOS[a]} tono={TONO[a]} />)}</span>
+                    {f.resultado && <span className="block text-[10px] text-[#5C6B76] mt-0.5 max-w-96 line-clamp-2" title={f.resultado}>{f.resultado}</span>}
+                  </td>
+                  <td className={TDN}>{pesos(f.clasica)}</td>
+                  <td className={TDN}>{pesos(piso)}{f.piso_margen != null && <span className="block text-[10px] text-[#5C6B76]">{f.piso_margen.toLocaleString("es-AR")} % s/costo</span>}</td>
+                  <td className={TDN}>{pesos(techo)}{f.techo_margen != null && <span className="block text-[10px] text-[#5C6B76]">{f.techo_margen.toLocaleString("es-AR")} % s/costo</span>}</td>
+                  <td className={TD}>
+                    {f.ref_precio == null ? <span className="text-[#5C6B76]">ninguna activa</span> : <>
+                      {f.ref_permalink
+                        ? <a href={f.ref_permalink} target="_blank" rel="noopener noreferrer" className="text-[#16577F] hover:underline">{f.ref_vendedor ?? f.ref_item} ↗</a>
+                        : (f.ref_vendedor ?? f.ref_item)}
+                      <span className="block text-right tabular-nums">{pesos(f.ref_precio)}</span>
+                    </>}
+                  </td>
+                  <td className={`${TDN} whitespace-nowrap text-[11px]`}>{f.avisos_ts ? fechaHora(f.avisos_ts) : "—"}</td>
+                  <td className={`${TD} text-right`}>
+                    <form action={accionAvisoRevisado}>
+                      <input type="hidden" name="producto_id" value={f.producto_id} />
+                      {ver && <input type="hidden" name="ver" value={ver} />}
+                      <button className={SUAVE} title="Ya lo miré: sale de la lista hasta que cambie algo">✓ Revisado</button>
+                    </form>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Pantalla>
+  );
+}

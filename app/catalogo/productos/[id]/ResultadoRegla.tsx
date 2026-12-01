@@ -11,7 +11,7 @@ const pct = (n: number) => `${Math.abs(n).toLocaleString("es-AR", { maximumFract
 const VERDE = "text-[#1F6E4A]", ROJO = "text-[#C03420]";
 
 export default function ResultadoRegla({ s, prendida, titulo }: { s: Simulacion; prendida: boolean; titulo?: string }) {
-  if (!s.referencia) {
+  if (!s.referencia && !(prendida && s.filas.some((f) => f.nuevo != null))) {
     return <div className="text-sm text-[#5C6B76]">{titulo && <b className="block text-xs mb-1">{titulo}</b>}Sin referencia: ninguna seguida activa con precio leído (sin las excluidas ni las internacionales).</div>;
   }
   const varias = s.filas.length > 1;
@@ -19,8 +19,9 @@ export default function ResultadoRegla({ s, prendida, titulo }: { s: Simulacion;
     <div className="grid gap-1">
       {titulo && <b className="text-xs">{titulo}</b>}
       <div className="text-xs text-[#5C6B76]">
-        Referencia: <b className="text-[#1A2A36]">{s.referencia.nombre}</b> a <b className="text-[#1A2A36]">{$(s.referencia.precio!)}</b>
-        {prendida && s.objetivo != null && <> · objetivo de la regla {$(s.objetivo)}</>}
+        {s.referencia ? <>Referencia: <b className="text-[#1A2A36]">{s.referencia.nombre}</b> a <b className="text-[#1A2A36]">{$(s.referencia.precio!)}</b>
+          {prendida && s.objetivo != null && <> · objetivo de la regla {$(s.objetivo)}</>}</>
+          : <>Ninguna seguida activa: la Clásica va al techo.</>}
       </div>
       {s.filas.map((f) => {
         if (f.actual == null) return <div key={f.sku} className="text-sm">{varias && <span className="font-mono mr-2">{f.sku}</span>}sin precio en la lista</div>;

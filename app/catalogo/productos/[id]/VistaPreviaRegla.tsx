@@ -18,7 +18,7 @@ function leerForm(f: HTMLFormElement): { prendida: boolean; p: Parametros } {
       contra: contra === "mas_barato" ? "mas_barato" : "una", seguimientoId: contra === "mas_barato" ? null : Number(contra) || null,
       como: (["igual", "pesos", "pct"].includes(como) ? como : "pesos") as ComoRegla,
       diferencia: leerNumero(fd.get("diferencia")) ?? 0, piso: leerNumero(fd.get("piso")),
-      subir: fd.get("subir") === "1", techo: leerNumero(fd.get("techo")), pisoMargen: leerNumero(fd.get("piso_margen")),
+      subir: fd.get("subir") === "1", techo: leerNumero(fd.get("techo")), pisoMargen: leerNumero(fd.get("piso_margen")), techoMargen: leerNumero(fd.get("techo_margen")),
     },
   };
 }
