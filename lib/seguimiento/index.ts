@@ -143,16 +143,21 @@ export function aPubEncontrada(x: Record<string, unknown>): PubEncontrada | null
   // La herramienta de Apify a veces repite el número de la publicación como «catálogo»: ése no es un catálogo.
   const catalogoTxt = txt(x, "catalogProductId", "catalog_product_id");
   const catalogo = enCatalogo ?? (catalogoTxt && catalogoTxt !== id ? catalogoTxt : null);
-  // El estado: el que informa la herramienta o, si no, la disponibilidad de la página (InStock / OutOfStock…).
+  // El estado: el que informa la herramienta («listingStatus»: paused, under_review…) o, si no, la disponibilidad de la
+  // página (InStock / OutOfStock…). Una publicación pausada sigue mostrando un precio (a veces de mentira, $ 135): sin
+  // leer «listingStatus» quedaba como activa y mandaba en la regla (bug, Fer 1/12).
   const disp = (txt(x, "availability") ?? "").toLowerCase();
-  const estadoTxt = (txt(x, "status", "itemStatus") ?? (disp ? (/instock/.test(disp) ? "active" : /outofstock|soldout|discontinued/.test(disp) ? "paused" : "") : "")).toLowerCase();
+  const sinStock = num(x.availableQuantity) === 0;
+  const estadoTxt = (txt(x, "listingStatus", "status", "itemStatus")
+    ?? (disp ? (/instock/.test(disp) && !sinStock ? "active" : /outofstock|soldout|discontinued/.test(disp) || sinStock ? "paused" : "") : sinStock ? "paused" : "")).toLowerCase();
   return {
     itemId: id, catalogoId: catalogo, titulo: txt(x, "title", "name") ?? "(sin título)", foto: txt(x, "image", "thumbnail", "imageUrl", "images", "pictures"),
     permalink: url, vendedor: txt(x, "sellerName", "seller", "sellerNickname"), tiendaOficial: bool(x.officialStore ?? x.isOfficialStore),
     precio: num(x.price ?? x.currentPrice), precioOriginal: num(x.originalPrice), moneda: txt(x, "currency") ?? "ARS",
     // El envío gratis de la búsqueda de Apify no es confiable: el de verdad sale de la API (catálogo).
     cuotas: txt(x, "installments"), envioGratis: null, publicidad: x.sponsored === true, esCatalogo: !!enCatalogo,
-    estado: /paus/.test(estadoTxt) ? "pausada" : /clos|finaliz/.test(estadoTxt) ? "cerrada" : estadoTxt ? "activa" : null,
+    // «under_review», «inactive» y parecidos: no se puede comprar, cuenta como pausada.
+    estado: /paus|review|inactiv|revis/.test(estadoTxt) ? "pausada" : /clos|finaliz/.test(estadoTxt) ? "cerrada" : /activ/.test(estadoTxt) ? "activa" : null,
     tipoPublicacion: txt(x, "listingType", "listing_type_id"),
   };
 }
@@ -649,7 +654,8 @@ async function grabarComunes(org: string, tanda: Seguida[], c: Awaited<ReturnTyp
     const p = e.p;
     await consulta(`update seguimiento_pub set titulo = coalesce($2, titulo), foto = coalesce($3, foto), vendedor = coalesce($4, vendedor),
                            tienda_oficial = coalesce($5, tienda_oficial), precio = coalesce($6, precio), precio_original = $7, moneda = coalesce($8, moneda),
-                           estado = coalesce($9, case when $6 is not null then 'activa' else estado end), tipo_publicacion = coalesce($10, tipo_publicacion),
+                           -- Sin estado informado, queda el que tenía: tener precio no quiere decir que esté activa (Fer, 1/12).
+                           estado = coalesce($9, estado), tipo_publicacion = coalesce($10, tipo_publicacion),
                            cuotas = coalesce($11, cuotas), envio_gratis = coalesce($12, envio_gratis), catalogo_id = coalesce(catalogo_id, $13),
                            disponible = $14, vendidos = coalesce($15, vendidos),
                            leido_ts = now(), intento_ts = now(), error = null where id = $1`,

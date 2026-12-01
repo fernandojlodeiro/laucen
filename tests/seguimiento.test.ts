@@ -126,3 +126,14 @@ test("lectura con la herramienta nueva de Apify (modo product): estado, stock de
   assert.equal(aPubEncontrada({ ...x, availability: "OutOfStock" })!.estado, "pausada");
   assert.deepEqual(stockDeApify({ stockText: "Último disponible", soldQuantity: 50 }), [1, 50]);
 });
+
+test("aPubEncontrada: pausada por «listingStatus» aunque traiga precio y no diga disponibilidad (bug MARIMON, 1/12)", () => {
+  const base = { itemId: "MLA709185562", url: "https://articulo.mercadolibre.com.ar/MLA-709185562-pack-_JM", price: 135, sellerName: "MARIMON" };
+  assert.equal(aPubEncontrada({ ...base, listingStatus: "paused" })?.estado, "pausada");
+  assert.equal(aPubEncontrada({ ...base, listingStatus: "under_review", availability: "OutOfStock" })?.estado, "pausada");
+  assert.equal(aPubEncontrada({ ...base, availability: "InStock", availableQuantity: 0 })?.estado, "pausada");
+  assert.equal(aPubEncontrada({ ...base, availability: "InStock" })?.estado, "activa");
+  assert.equal(aPubEncontrada({ ...base, listingStatus: "active", availability: "InStock" })?.estado, "activa");
+  // Sin nada que diga el estado: no se sabe (no se da por activa por tener precio).
+  assert.equal(aPubEncontrada(base)?.estado, null);
+});
