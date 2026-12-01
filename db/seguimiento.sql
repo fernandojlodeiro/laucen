@@ -119,6 +119,11 @@ alter table seguimiento_regla add column if not exists avisos text[] not null de
 alter table seguimiento_regla add column if not exists avisos_ts timestamptz;
 alter table seguimiento_regla add column if not exists avisos_vistos_ts timestamptz;
 alter table seguimiento_regla add column if not exists avisos_visto_por text;
+-- La elegida por una persona (Fer, 1/12: la planilla de Rodrigo): la publicación que, a su criterio, es la comparable.
+-- No fija la regla (manda la más barata de las que cuentan); si otra que cuenta está más barata, se avisa para revisarla.
+alter table seguimiento_pub add column if not exists elegida boolean not null default false;
+alter table seguimiento_pub add column if not exists elegida_por text;
+alter table seguimiento_pub add column if not exists elegida_ts timestamptz;
 alter table seguimiento_regla enable row level security;
 select erp_politica_org('seguimiento_regla');
 

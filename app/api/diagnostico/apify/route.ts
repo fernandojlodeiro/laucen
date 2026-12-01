@@ -8,6 +8,8 @@
 //     resultados, tope US$ 0,25) y dice cuántos trajo, cuánto costó, el mensaje de estado y un ejemplo;
 //   · ?accion=modelos: corre el banco de prueba de la IA de vendedores referentes con cada modelo (lib/compras/referentes-banco.ts);
 //   · POST {accion: leer | ganancia}: leer publicaciones por link con Apify; recalcular la ganancia de una lista de SKU;
+//   · POST {accion: seguidas, org, ids}: relee ya esas seguidas (aunque el producto no esté a la venta y aunque se hayan leído
+//     hace poco), como «Leer ahora»; Fer, 1/12: lectura de todo C008/C009 antes de que Rodrigo revise;
 //   · ?accion=cruce&org=uuid: rearma el cruce de Vendedores referentes (lib/compras/referentes.ts) sin gastar en Apify.
 
 import { pool } from "@/db";
@@ -15,6 +17,7 @@ import { ACTOR_ML, apifyToken, correrActor, correrConEntrada } from "@/lib/apify
 import { armarCruce } from "@/lib/compras/referentes";
 import { candidatos, correrBanco } from "@/lib/compras/referentes-banco";
 import { recalcularGanancia } from "@/lib/compras/sugerencia";
+import { leerSeguidas } from "@/lib/seguimiento";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -28,8 +31,12 @@ export async function POST(req: Request) {
   const clave = new URL(req.url).searchParams.get("clave");
   const ok = clave ? await pool.query("select 1 from erp_llave where id = 1 and clave = $1", [clave]) : null;
   if (!ok?.rowCount) return new Response("No", { status: 403 });
-  const b = await req.json().catch(() => ({})) as { accion?: string; urls?: string[]; org?: string; via?: string; items?: { sku: string; fob: number | null; precio: number }[] };
+  const b = await req.json().catch(() => ({})) as { accion?: string; urls?: string[]; org?: string; via?: string; items?: { sku: string; fob: number | null; precio: number }[]; ids?: number[] };
   try {
+    if (b.accion === "seguidas" && b.org && b.ids?.length) {
+      const ids = b.ids.filter((x) => Number.isInteger(x) && x > 0).slice(0, 200);
+      return Response.json(await leerSeguidas(b.org, { ids, todas: true }));
+    }
     if (b.accion === "ganancia" && b.org && b.items?.length) return Response.json(await recalcularGanancia(b.org, b.items.slice(0, 500), { via: b.via === "avion" ? "avion" : undefined }));
     if (b.accion === "leer" && b.urls?.length) {
       const urls = b.urls.filter((u) => /^https:\/\/[\w.]*mercadolibre\.com\.ar\//.test(u)).slice(0, 60);
