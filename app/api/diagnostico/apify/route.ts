@@ -12,6 +12,7 @@
 //     hace poco), como «Leer ahora»; Fer, 1/12: lectura de todo C008/C009 antes de que Rodrigo revise;
 //   · ?accion=cruce&org=uuid: rearma el cruce de Vendedores referentes (lib/compras/referentes.ts) sin gastar en Apify.
 
+import { after } from "next/server";
 import { pool } from "@/db";
 import { ACTOR_ML, apifyToken, correrActor, correrConEntrada } from "@/lib/apify";
 import { armarCruce } from "@/lib/compras/referentes";
@@ -34,8 +35,22 @@ export async function POST(req: Request) {
   const b = await req.json().catch(() => ({})) as { accion?: string; urls?: string[]; org?: string; via?: string; items?: { sku: string; fob: number | null; precio: number }[]; ids?: number[] };
   try {
     if (b.accion === "seguidas" && b.org && b.ids?.length) {
-      const ids = b.ids.filter((x) => Number.isInteger(x) && x > 0).slice(0, 200);
-      return Response.json(await leerSeguidas(b.org, { ids, todas: true }));
+      // De a 20 (una vuelta de Apify en paralelo); se empiezan tandas sólo durante 90 s, así ninguna pasa los 300 s. Lo que
+      // queda se manda a otra llamada a esta misma dirección (encadenada), hasta terminar.
+      const ids = b.ids.filter((x) => Number.isInteger(x) && x > 0).slice(0, 5000);
+      const fin = Date.now() + 90_000;
+      const tot = { catalogo: 0, comunes: 0, sinPresupuesto: 0 };
+      let hechas = 0;
+      while (hechas < ids.length && Date.now() < fin) {
+        const r = await leerSeguidas(b.org, { ids: ids.slice(hechas, hechas + 20), todas: true });
+        tot.catalogo += r.catalogo; tot.comunes += r.comunes; tot.sinPresupuesto += r.sinPresupuesto;
+        hechas += 20;
+      }
+      const resto = ids.slice(hechas);
+      if (resto.length && !tot.sinPresupuesto) {
+        after(() => fetch(req.url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, ids: resto }), signal: AbortSignal.timeout(15_000) }).catch(() => {}));
+      }
+      return Response.json({ ...tot, hechas: Math.min(hechas, ids.length), quedan: resto.length });
     }
     if (b.accion === "ganancia" && b.org && b.items?.length) return Response.json(await recalcularGanancia(b.org, b.items.slice(0, 500), { via: b.via === "avion" ? "avion" : undefined }));
     if (b.accion === "leer" && b.urls?.length) {
