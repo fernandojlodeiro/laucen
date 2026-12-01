@@ -51,7 +51,7 @@ export default async function PreciosSeguimiento({ searchParams }: { searchParam
                     </span>{" "}<span className="text-[#5C6B76]">{f.titulo}</span>
                   </td>
                   <td className={TDN}>{pesos(f.costo)}</td>
-                  <td className={TDN}>{pesos(f.piso)}</td>
+                  <td className={TDN}>{pesos(f.piso)}{f.piso_margen != null && <span className="block text-[10px] text-[#5C6B76]">{f.piso_margen.toLocaleString("es-AR")} % s/costo</span>}</td>
                   <td className={TDN}>{pesos(f.clasica)}</td>
                   <td className={TD}>
                     {f.permalink ? <a href={f.permalink} target="_blank" rel="noopener noreferrer" className="text-[#16577F] hover:underline">{f.vendedor ?? f.item_id} ↗</a> : (f.vendedor ?? "—")}

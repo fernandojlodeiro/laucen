@@ -62,7 +62,7 @@ Cuando las publicaciones que mandan están revisadas:
 2. **Qué hace**: para empezar, **Proponer el cambio y esperar mi clic** (el cambio queda esperando **Aplicar**). Cuando haya confianza, **Automático**.
 3. **Contra quién**: **el más barato de los que sigo**, o una publicación puntual.
 4. **Cómo**: igualar, quedar X pesos abajo o X % abajo.
-5. **Piso** (obligatorio): la Clásica nunca baja de ahí. Ponelo pensando en el margen mínimo aceptable.
+5. **Piso**: el **margen mínimo sobre el costo** (de entrada, 15 %). La Clásica nunca baja del precio que, pagado lo de Mercado Libre, deja el costo en dólares al dólar del día más ese margen; se recalcula todos los días. Si preferís un precio fijo en pesos, borrá el margen y cargá el **piso fijo**.
 6. Si querés que también suba cuando la competencia sube: tildá **También subir** y cargá el **Techo**.
 7. Mientras editás, al lado se ve qué haría con cada Clásica. Apretá **Grabar**.
 

@@ -268,8 +268,9 @@ Se configura con el **lápiz** del título de la caja (en edición quedan **Grab
 - **Qué hace**: **Apagada**; **Proponer el cambio y esperar mi clic** (deja el cambio propuesto con los botones **Aplicar** y **Descartar**); o **Automático: cambiar la lista sola**. Se elige producto por producto, según cuánto confiás en los que seguís.
 - **Contra quién**: **el más barato de los que sigo** o una publicación puntual de las que seguís. Si la elegida deja de estar activa (el vendedor la pausa o la termina) o la excluís, la regla sigue sola contra **la más barata de las que quedan** y el resultado lo dice («la elegida no está activa: se usa la más barata que sigue»); cuando vuelve a estar activa, se compara otra vez contra ella.
 - **Cómo**: **Igualar su precio**, **Quedar X pesos abajo** o **Quedar X % abajo** (X va en el campo de al lado).
-- **Piso**: la Clásica nunca baja de ese precio. Es obligatorio para prender la regla.
-- **También subir** y **Techo**: tildada, si la publicación que seguís sube su precio (o el más barato pasa a ser uno más caro), la Clásica sube hasta el objetivo, nunca por encima del techo. El techo es obligatorio si está tildada y tiene que ser mayor que el piso.
+- **Piso: margen mínimo sobre el costo (%)**: la Clásica nunca baja del precio que, después de lo que cobra Mercado Libre en la Clásica (comisión de la categoría, cargo fijo y, desde el precio con envío gratis, el envío según el peso), deja el **costo en dólares** del producto (el último costo, el de su última compra) pasado al **dólar oficial del día**, más ese porcentaje. Se recalcula todos los días: si el dólar sube, el piso sube solo. Una regla nueva arranca con 15 %. En la vista se ve el piso de hoy y de qué costo y dólar sale. Si el producto no tiene costo en dólares, la regla no cambia nada y lo dice.
+- **O piso fijo**: un precio en pesos del que la Clásica nunca baja; sólo se usa si el margen está vacío. Para prender la regla hace falta uno de los dos.
+- **También subir** y **Techo**: tildada, si la publicación que seguís sube su precio (o el más barato pasa a ser uno más caro), la Clásica sube hasta el objetivo, nunca por encima del techo. El techo es obligatorio si está tildada; si el piso de hoy queda más arriba que el techo, manda el piso.
 
 Criterios:
 
@@ -279,7 +280,8 @@ Criterios:
 - El objetivo se redondea a pesos enteros, hacia abajo. Si el producto tiene varias variaciones, se revisa cada una con su propia Clásica.
 - Un producto con precio en dólares sigue en dólares: se baja en la misma proporción.
 - **Cuándo se revisa**: sola, después de cada lectura de las seguidas (la vuelta automática o **Leer ahora**); al grabar la regla; y con **Revisar ahora**, que la recalcula en el momento con los precios ya leídos (no vuelve a leer ni gasta): si la Clásica tiene que cambiar, deja una propuesta nueva para **Aplicar** (en automático, la cambia); si no, anota en «Última revisión» que no hace falta.
-- **Contra quién**, en una regla nueva, viene en **el más barato de los que sigo**. El **piso** y el **techo** no se completan solos: los carga quien arma la regla.
+- **Contra quién**, en una regla nueva, viene en **el más barato de los que sigo**. El **margen mínimo** viene en 15 % sobre el costo; el **techo** no se completa solo: lo carga quien arma la regla.
+- **Cuándo se revisa**: después de cada lectura de las publicaciones seguidas, al grabar la regla, con **Revisar ahora** y, las que tienen piso por margen, además una vez por día a la madrugada, con el dólar del día.
 - Lo propuesto que no se aplicó se reemplaza por lo de la revisión siguiente.
 
 Todos los cambios de la lista (los de la regla y los hechos a mano, con quién) se ven en [Historial de precios de lista](/catalogo/precios/historial).

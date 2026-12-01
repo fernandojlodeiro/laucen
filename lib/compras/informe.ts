@@ -11,7 +11,7 @@ import { consulta, una } from "@/lib/erp/base";
 export type ProductoImportado = {
   linea_id: number; compra_id: number; compra: string; ingreso_ts: Date; producto_id: number | null; sku: string; descripcion: string; fotos: string[] | null;
   cargado: number; vendido: number; ventas: number; comision: number; costo_unit: number | null; disponible: number; precio: number | null;
-  /** Lo que costó en dólares cada unidad en ESTA compra (FOB + flete por kilo, más el % del courier) y cuántas se compraron. */
+  /** Lo que costó en dólares cada unidad en ESTA compra (FOB más el % del courier, más el flete por kilo) y cuántas se compraron. */
   costo_usd: number; comprado: number;
   primera_venta: Date | null; agotado_ts: Date | null; dias: number;
 };
@@ -53,7 +53,7 @@ export async function productosImportados(org: string, compras: number[]): Promi
     l as (
       select l.id, c.id compra_id, c.nombre compra, c.ingreso_ts, l.variacion_id, va.producto_id, coalesce(va.sku, l.sku) sku, l.descripcion, l.orden,
              coalesce(l.cargado, l.cantidad) cargado, va.costo_ultimo_usd * tc.tc costo_unit, l.cantidad comprado,
-             (l.fob_unit_usd + coalesce(l.peso_g, 0) / 1000 * c.flete_usd_kg) * (1 + c.courier_pct / 100) costo_usd
+             l.fob_unit_usd * (1 + c.courier_pct / 100) + coalesce(l.peso_g, 0) / 1000 * c.flete_usd_kg costo_usd
         from compra_courier c join compra_courier_linea l on l.compra_id = c.id left join variacion va on va.id = l.variacion_id cross join tc
        where c.organizacion_id = $1 and c.id = any($2::bigint[]) and c.ingreso_ts is not null),
     v as (

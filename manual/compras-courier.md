@@ -32,7 +32,7 @@ Menú **Compras › Compras por courier**. Tocando el nombre de una compra se ab
 
 ## Criterios y reglas
 
-- **Costo por unidad en dólares** = (FOB + peso en kilos × flete por kilo) × (1 + porcentaje courier).
+- **Costo por unidad en dólares** = FOB × (1 + porcentaje courier) + peso en kilos × flete por kilo. El porcentaje courier (impuestos y gastos del courier) va sólo sobre el FOB: el flete no lo paga.
 - **Costo en pesos de la tabla** = el costo en dólares al dólar oficial de hoy: es el **costo de reposición**, lo que costaría volver a traerlo.
 - **Al grabar**, cada producto queda con: el FOB en dólares, el **último costo** en dólares y en pesos (en pesos, al dólar del día de ingreso), el promedio si todavía no tenía uno, y el peso de la ficha del producto.
 - **Ingreso al stock**: es el momento desde el que se cuentan las ventas de esa mercadería en los análisis.
@@ -57,7 +57,7 @@ Si el producto ya tenía stock antes de la compra, sus ventas también cuentan: 
 
 Botón **Informe de importaciones**, arriba a la derecha de la lista de compras. Arriba se tildan las **compras** a analizar (de entrada, todas): se pueden mirar una sola o varias juntas.
 
-- **Resumen** por compra (y el total si hay más de una): cargado, vendido y %, ventas, comisión y cargo fijo de Mercado Libre, costo de lo vendido, **ganancia** y margen, disponible hoy, diferencia de stock y su valor a precio de la Clásica, lo que queda en stock al costo y a precio de la Clásica, la **compra real en dólares** (lo que se compró por su costo en dólares de esa compra: FOB más flete por kilo, más el % del courier) y el **stock que queda en dólares** a ese mismo costo, con el % que representa de la compra.
+- **Resumen** por compra (y el total si hay más de una): cargado, vendido y %, ventas, comisión y cargo fijo de Mercado Libre, costo de lo vendido, **ganancia** y margen, disponible hoy, diferencia de stock y su valor a precio de la Clásica, lo que queda en stock al costo y a precio de la Clásica, la **compra real en dólares** (lo que se compró por su costo en dólares de esa compra: FOB más el % del courier, más el flete por kilo) y el **stock que queda en dólares** a ese mismo costo, con el % que representa de la compra.
 - **Para la próxima importación**: qué conviene hacer con cada producto, agrupado:
   - **Comprar más cantidad**: vendió casi todo (90 % o más) en 60 días o menos y deja 25 % o más de margen; sugiere la cantidad para 120 días de venta.
   - **Reponer**: vendió el 60 % o más con margen razonable; sugiere la cantidad para 120 días.

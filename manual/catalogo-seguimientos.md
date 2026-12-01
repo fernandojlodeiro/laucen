@@ -44,7 +44,7 @@ En la pestaña **Seguimiento** del producto, arriba de todo, un recuadro dice **
 
 ### Propuestas pendientes
 
-**Propuestas pendientes (N)**, arriba a la derecha ([abrir](/catalogo/seguimientos/propuestas)), junta todo lo que la regla de precio (en «Proponer el cambio y esperar mi clic») dejó esperando: por producto y variación, la **Clásica** de hoy, la **propuesta**, el **cambio** en pesos y %, el **piso** de la regla, **contra quién** compara y desde cuándo espera; primero los cambios más grandes. En cada producto, **Aplicar** cambia la lista Clásicas (desde ahí, el esquema de precios lo lleva a las cuentas y planes) y **Descartar** la deja como está. Arriba a la derecha, **Aplicar todas** y **Descartar todas** (preguntan antes y corren de fondo).
+**Propuestas pendientes (N)**, arriba a la derecha ([abrir](/catalogo/seguimientos/propuestas)), junta todo lo que la regla de precio (en «Proponer el cambio y esperar mi clic») dejó esperando: por producto y variación, la **Clásica** de hoy, la **propuesta**, el **cambio** en pesos y %, el **piso** de la regla (si es por margen sobre el costo, el de hoy, con el margen debajo), **contra quién** compara y desde cuándo espera; primero los cambios más grandes. En cada producto, **Aplicar** cambia la lista Clásicas (desde ahí, el esquema de precios lo lleva a las cuentas y planes) y **Descartar** la deja como está. Arriba a la derecha, **Aplicar todas** y **Descartar todas** (preguntan antes y corren de fondo).
 
 ### Importar los seguimientos de Virtual Seller
 

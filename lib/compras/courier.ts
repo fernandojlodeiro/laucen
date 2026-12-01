@@ -1,5 +1,6 @@
 // Compras por courier (pedido de Fer, 12/10; tablas en db/compras.sql). El costo de cada producto:
-//   costo unitario US$ = (FOB + peso kg × flete US$ por kilo) × (1 + % courier)
+//   costo unitario US$ = FOB × (1 + % courier) + peso kg × flete US$ por kilo
+// El % courier (impuestos y gastos del courier) va sólo sobre el FOB: el flete no lo paga (Fer, 1/12).
 // En pesos se muestra al dólar de hoy (costo de reposición) y, al grabar, el último costo en pesos queda al dólar
 // del día de ingreso. La compra no mueve stock.
 
@@ -12,7 +13,7 @@ export type Linea = { id: number; variacion_id: number | null; producto_id: numb
 
 /** El costo unitario en dólares de un renglón (función pura). */
 export function costoUnitario(fob: number, pesoG: number | null, fleteKg: number, pct: number): number {
-  return (fob + ((pesoG ?? 0) / 1000) * fleteKg) * (1 + pct / 100);
+  return fob * (1 + pct / 100) + ((pesoG ?? 0) / 1000) * fleteKg;
 }
 
 export async function compras(org: string): Promise<(Compra & { lineas: number; unidades: number; fob: number; kg: number })[]> {

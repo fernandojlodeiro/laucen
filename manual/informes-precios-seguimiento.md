@@ -21,7 +21,7 @@ Menú **Informes › Precios según seguimiento**. Pide el permiso «Listas de p
 - La tabla, un renglón por producto:
   - **Producto** (con su foto): tocando el SKU se abre su pestaña Seguimiento, donde está «Aplicar».
   - **Costo hoy**: el último costo en dólares, al dólar de hoy.
-  - **Piso**: el precio más bajo al que puede llegar la Clásica según la regla.
+  - **Piso**: el precio más bajo al que puede llegar la Clásica según la regla. Si la regla tiene margen mínimo sobre el costo, es el de hoy (costo en dólares al dólar del día, después de lo que cobra Mercado Libre) y debajo dice el margen.
   - **Clásica hoy**.
   - **Competidor**: la publicación de referencia, con ↗ para abrirla en Mercado Libre, y cuándo se leyó su precio.
   - **Su precio**, el **Objetivo** de la regla y lo que **quedaría** la Clásica.

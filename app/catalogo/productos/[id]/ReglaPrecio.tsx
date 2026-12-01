@@ -8,7 +8,8 @@ import { vistaRegla, MODOS_REGLA, COMO_REGLA } from "@/lib/seguimiento/regla";
 import { BotonesFicha, Dato, Estado, TituloSeccion, CAJA, CAMPO, ETIQUETA } from "@/app/componentes/erp";
 import CampoNumero from "@/app/componentes/CampoNumero";
 import { PRIMARIO, SUAVE } from "@/app/botones";
-import { simular, type Candidata } from "@/lib/seguimiento/regla-calculo";
+import { simular, pisoDe, type Candidata } from "@/lib/seguimiento/regla-calculo";
+import { textoPiso } from "@/lib/seguimiento/regla";
 import ResultadoRegla from "./ResultadoRegla";
 import VistaPreviaRegla from "./VistaPreviaRegla";
 import { accionGuardarRegla, accionRevisarRegla, accionAplicarPropuesta, accionDescartarPropuesta } from "@/app/catalogo/productos/acciones-seguimiento";
@@ -17,6 +18,8 @@ const ESTADOS_AJUSTE: Record<string, { t: string; tono: "verde" | "amarillo" | "
   propuesto: { t: "Espera tu clic", tono: "amarillo" }, aplicado: { t: "Aplicado", tono: "verde" },
   descartado: { t: "Descartado", tono: "gris" }, reemplazado: { t: "Reemplazado", tono: "gris" },
 };
+/** El margen mínimo con que arranca una regla nueva (Fer, 1/12). */
+const MARGEN_MINIMO_GENERAL = 15;
 const pesos = (n: number | null | undefined) => (n == null ? "—" : formatear(n, "ARS"));
 const fecha = (d: Date) => new Date(d).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", dateStyle: "short", timeStyle: "short" });
 
@@ -36,6 +39,11 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
     excluido: s.excluido, internacional: s.internacional, confirmada: s.confirmada }));
   const prendida = r.modo !== "apagada";
   const hoy = simular(v.clasicas, candidatas, r);
+  // El piso de hoy (la variación principal): con margen, sale del costo al dólar del día.
+  const base0 = v.clasicas[0]?.base ?? null;
+  const pisoHoy = pisoDe(r, base0);
+  // Una regla nueva arranca con el margen mínimo general (Fer, 1/12: 15 % sobre el costo).
+  const margenForm = r.pisoMargen ?? (r.modo === "apagada" && r.piso == null ? MARGEN_MINIMO_GENERAL : null);
 
   return (
     <>
@@ -81,9 +89,13 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
           <label><span className={ETIQUETA}>X (pesos o %; con «Igualar» no se usa)</span>
             <CampoNumero name="diferencia" valor={r.diferencia} tipo="decimal" className={`${CAMPO} w-full`} />
           </label>
-          <label><span className={ETIQUETA}>Piso: la Clásica nunca baja de</span>
+          <label><span className={ETIQUETA}>Piso: margen mínimo sobre el costo (%)</span>
+            <CampoNumero name="piso_margen" valor={margenForm} tipo="pct" className={`${CAMPO} w-full`} />
+            <span className="block text-[10px] text-[#5C6B76] mt-0.5">La Clásica nunca baja del precio que, pagado lo de Mercado Libre, deja el costo en dólares al dólar del día más este %. Se recalcula todos los días.{base0 ? ` Hoy: ${textoPiso(margenForm ?? 0, base0)}.` : " Este producto no tiene costo en dólares."}</span>
+          </label>
+          <label><span className={ETIQUETA}>O piso fijo: la Clásica nunca baja de</span>
             <CampoNumero name="piso" valor={r.piso} tipo="pesos" className={`${CAMPO} w-full`} />
-            <span className="block text-[10px] text-[#5C6B76] mt-0.5">Obligatorio para prenderla.</span>
+            <span className="block text-[10px] text-[#5C6B76] mt-0.5">Sólo si el margen está vacío. Para prenderla hace falta uno de los dos.</span>
           </label>
           <label className="flex items-start gap-2 text-xs sm:col-span-2">
             <input type="checkbox" name="subir" value="1" defaultChecked={r.subir} className="h-4 w-4 mt-px shrink-0 accent-[#16577F]" />
@@ -104,7 +116,12 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
           <Dato etiqueta="Qué hace">{MODOS_REGLA[r.modo]}</Dato>
           <Dato etiqueta="Contra quién">{contraTexto}</Dato>
           <Dato etiqueta="Cómo">{comoTexto}</Dato>
-          <Dato etiqueta="Piso: la Clásica nunca baja de" numero>{r.piso != null ? pesos(r.piso) : null}</Dato>
+          {r.pisoMargen != null ? (
+            <Dato etiqueta={`Piso: ${r.pisoMargen.toLocaleString("es-AR")} % sobre el costo (hoy)`} numero
+              ayuda={base0 ? `${textoPiso(r.pisoMargen, base0)}.` : undefined}>{pisoHoy != null ? pesos(pisoHoy) : "sin costo en dólares"}</Dato>
+          ) : (
+            <Dato etiqueta="Piso: la Clásica nunca baja de" numero>{r.piso != null ? pesos(r.piso) : null}</Dato>
+          )}
           <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" checked={r.subir} disabled readOnly className="h-4 w-4 shrink-0 accent-[#16577F]" /> También subir
           </label>

@@ -108,6 +108,8 @@ create table if not exists seguimiento_regla (
 -- También subir (Fer, 12/10): si el competidor sube, la Clásica sube hasta el objetivo, nunca por encima del techo.
 alter table seguimiento_regla add column if not exists subir boolean not null default false;
 alter table seguimiento_regla add column if not exists techo numeric(16, 2) check (techo > 0);
+-- Piso por margen (Fer, 1/12): % mínimo de ganancia sobre el costo en dólares al dólar del día (null = piso fijo en pesos).
+alter table seguimiento_regla add column if not exists piso_margen_pct numeric(6, 2) check (piso_margen_pct >= 0 and piso_margen_pct < 1000);
 alter table seguimiento_regla enable row level security;
 select erp_politica_org('seguimiento_regla');
 

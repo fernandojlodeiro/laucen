@@ -4,7 +4,9 @@
 // esquema de precios lo lleva a todas las cuentas y planes (lib/precios-ml).
 //   · modo «propuesta»: deja el cambio esperando «Aplicar» en la pestaña Seguimiento.
 //   · modo «automatico»: cambia la lista sola.
-// Baja hasta el objetivo, nunca por debajo del piso. Con «También subir» (Fer, 12/10), si el
+// Baja hasta el objetivo, nunca por debajo del piso. El piso puede ser fijo en pesos o, desde el 1/12 (Fer), un margen
+// mínimo sobre el costo: se calcula cada vez con el costo en dólares al dólar del día (lib/seguimiento/piso.ts), así
+// sigue al dólar solo; la vuelta diaria del seguimiento revisa todas las reglas con piso por margen. Con «También subir» (Fer, 12/10), si el
 // competidor sube (o cambia el más barato por uno más caro) sube hasta el objetivo, nunca por encima del techo.
 // Se revisa después de cada lectura de las seguidas y con «Revisar ahora».
 
@@ -13,27 +15,31 @@ import { guardarPrecio, precioDe } from "@/lib/precios";
 import { canalesMl } from "@/lib/precios-ml/datos";
 import { formatear } from "@/lib/moneda";
 
-import { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, type ModoRegla, type ComoRegla } from "@/lib/seguimiento/regla-calculo";
+import { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, pisoDe, techoDe, type ModoRegla, type ComoRegla, type BasePiso } from "@/lib/seguimiento/regla-calculo";
+import { basesPiso } from "@/lib/seguimiento/piso";
 export { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, type ModoRegla, type ComoRegla };
 
 export type Regla = {
   modo: ModoRegla; contra: "mas_barato" | "una"; seguimientoId: number | null; como: ComoRegla; diferencia: number; piso: number | null; subir: boolean; techo: number | null;
+  /** Piso por margen: % mínimo de ganancia sobre el costo (null = piso fijo en pesos). */
+  pisoMargen: number | null;
   revisadaTs: Date | null; resultado: string | null;
 };
 
-const REGLA_VACIA: Regla = { modo: "apagada", contra: "mas_barato", seguimientoId: null, como: "pesos", diferencia: 0, piso: null, subir: false, techo: null, revisadaTs: null, resultado: null };
+const REGLA_VACIA: Regla = { modo: "apagada", contra: "mas_barato", seguimientoId: null, como: "pesos", diferencia: 0, piso: null, subir: false, techo: null, pisoMargen: null, revisadaTs: null, resultado: null };
 
 export async function reglaDe(org: string, productoId: number): Promise<Regla> {
-  const r = await una<{ modo: ModoRegla; contra: "mas_barato" | "una"; seguimiento_id: number | null; como: ComoRegla; diferencia: number; piso: number | null; subir: boolean; techo: number | null; revisada_ts: Date | null; resultado: string | null }>(`
-    select modo, contra, seguimiento_id::int, como, diferencia::float8, piso::float8, subir, techo::float8, revisada_ts, resultado
+  const r = await una<{ modo: ModoRegla; contra: "mas_barato" | "una"; seguimiento_id: number | null; como: ComoRegla; diferencia: number; piso: number | null; subir: boolean; techo: number | null; piso_margen_pct: number | null; revisada_ts: Date | null; resultado: string | null }>(`
+    select modo, contra, seguimiento_id::int, como, diferencia::float8, piso::float8, subir, techo::float8, piso_margen_pct::float8, revisada_ts, resultado
       from seguimiento_regla where organizacion_id = $1 and producto_id = $2`, [org, productoId]);
-  return r ? { modo: r.modo, contra: r.contra, seguimientoId: r.seguimiento_id, como: r.como, diferencia: r.diferencia, piso: r.piso, subir: r.subir, techo: r.techo, revisadaTs: r.revisada_ts, resultado: r.resultado } : REGLA_VACIA;
+  return r ? { modo: r.modo, contra: r.contra, seguimientoId: r.seguimiento_id, como: r.como, diferencia: r.diferencia, piso: r.piso, subir: r.subir, techo: r.techo, pisoMargen: r.piso_margen_pct, revisadaTs: r.revisada_ts, resultado: r.resultado } : REGLA_VACIA;
 }
 
 export async function guardarRegla(org: string, productoId: number, r: Omit<Regla, "revisadaTs" | "resultado">): Promise<void> {
-  if (r.modo !== "apagada" && !(r.piso && r.piso > 0)) throw new ErrorErp("Para prenderla, cargá el piso: el precio más bajo al que puede llegar la Clásica.");
+  if (r.pisoMargen != null && !(r.pisoMargen >= 0 && r.pisoMargen < 1000)) throw new ErrorErp("El margen mínimo va de 0 % a 999 % sobre el costo.");
+  if (r.modo !== "apagada" && r.pisoMargen == null && !(r.piso && r.piso > 0)) throw new ErrorErp("Para prenderla, cargá el piso: el margen mínimo sobre el costo o el precio más bajo al que puede llegar la Clásica.");
   if (r.modo !== "apagada" && r.subir && !(r.techo && r.techo > 0)) throw new ErrorErp("Para que también suba, cargá el techo: el precio más alto al que puede llegar la Clásica.");
-  if (r.subir && r.techo != null && r.piso != null && r.techo < r.piso) throw new ErrorErp("El techo tiene que ser mayor que el piso.");
+  if (r.pisoMargen == null && r.subir && r.techo != null && r.piso != null && r.techo < r.piso) throw new ErrorErp("El techo tiene que ser mayor que el piso.");
   if (r.contra === "una" && !r.seguimientoId) throw new ErrorErp("Elegí contra qué publicación se compara.");
   if (r.como === "pct" && r.diferencia >= 100) throw new ErrorErp("El porcentaje tiene que ser menor a 100.");
   if (r.contra === "una") {
@@ -41,12 +47,12 @@ export async function guardarRegla(org: string, productoId: number, r: Omit<Regl
     if (!ok) throw new ErrorErp("Esa publicación ya no se sigue.");
   }
   await consulta(`
-    insert into seguimiento_regla (organizacion_id, producto_id, modo, contra, seguimiento_id, como, diferencia, piso, subir, techo)
-    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    insert into seguimiento_regla (organizacion_id, producto_id, modo, contra, seguimiento_id, como, diferencia, piso, subir, techo, piso_margen_pct)
+    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
     on conflict (organizacion_id, producto_id) do update set modo = excluded.modo, contra = excluded.contra, seguimiento_id = excluded.seguimiento_id,
       como = excluded.como, diferencia = excluded.diferencia, piso = excluded.piso,
-      subir = excluded.subir, techo = excluded.techo, actualizado_ts = now()`,
-    [org, productoId, r.modo, r.contra, r.contra === "una" ? r.seguimientoId : null, r.como, r.como === "igual" ? 0 : r.diferencia, r.piso, r.subir, r.techo]);
+      subir = excluded.subir, techo = excluded.techo, piso_margen_pct = excluded.piso_margen_pct, actualizado_ts = now()`,
+    [org, productoId, r.modo, r.contra, r.contra === "una" ? r.seguimientoId : null, r.como, r.como === "igual" ? 0 : r.diferencia, r.piso, r.subir, r.techo, r.pisoMargen]);
   // Al apagarla o pasarla a automático, lo que esperaba el clic ya no corre.
   if (r.modo !== "propuesta") await reemplazarPropuestas(org, productoId);
 }
@@ -81,6 +87,11 @@ async function referenciaDe(org: string, productoId: number, r: Regla): Promise<
 
 const fmt = (n: number) => formatear(n, "ARS");
 
+/** «15 % sobre el costo de US$ 3,02 al dólar de $ 1.630»: de dónde sale el piso por margen. */
+export function textoPiso(margen: number, b: BasePiso): string {
+  return `${margen.toLocaleString("es-AR")} % sobre el costo de ${formatear(b.costoUsd, "USD")} al dólar de ${fmt(b.tc)}`;
+}
+
 /** Revisa la regla de un producto con lo último leído y hace lo que corresponda. Devuelve lo que pasó, en criollo. */
 export async function revisarRegla(org: string, productoId: number, usuario: string | null = null): Promise<string> {
   const r = await reglaDe(org, productoId);
@@ -97,10 +108,14 @@ export async function revisarRegla(org: string, productoId: number, usuario: str
     "select id::int, sku from variacion where organizacion_id = $1 and producto_id = $2 and estado <> 'archivada' order by id", [org, productoId]);
   const cambios: { variacion: number; sku: string; antes: number; nuevo: number; usd: number | null }[] = [];
   const notas: string[] = [];
+  const bases = r.pisoMargen != null ? await basesPiso(org, variaciones.map((v) => v.id)) : new Map<number, BasePiso | null>();
   for (const v of variaciones) {
     const p = await precioDe(org, v.id, lista);
     if (!p) { notas.push(`${v.sku}: no tiene precio en la lista`); continue; }
-    const d = decidir(p.lista.ars, objetivo, r.piso!, r.subir ? r.techo : null);
+    const piso = pisoDe(r, bases.get(v.id));
+    if (!piso) { notas.push(`${v.sku}: no tiene costo en dólares, no se puede calcular el piso`); continue; }
+    if (r.pisoMargen != null) notas.push(`${v.sku}: piso ${fmt(piso)} (${textoPiso(r.pisoMargen, bases.get(v.id)!)})`);
+    const d = decidir(p.lista.ars, objetivo, piso, r.subir ? techoDe(r.techo, piso) : null);
     if (d.nuevo == null) { notas.push(`${v.sku}: ${d.motivo} (${fmt(p.lista.ars)})`); continue; }
     // Un producto con precio en dólares sigue en dólares: se baja en la misma proporción.
     cambios.push({ variacion: v.id, sku: v.sku, antes: p.lista.ars, nuevo: d.nuevo, usd: p.monedaOrigen === "USD" && p.lista.ars > 0 ? p.lista.usd * d.nuevo / p.lista.ars : null });
@@ -169,13 +184,30 @@ export async function revisarReglasDe(org: string, productos: number[]): Promise
   for (const x of conRegla) await revisarRegla(org, x.producto_id).catch((e) => console.error("[seguimiento regla]", x.producto_id, e));
 }
 
+/** La vuelta diaria (Fer, 1/12): revisa todas las reglas prendidas con piso por margen, así el piso sigue al dólar del día
+ *  aunque ese día no se lea ninguna de sus seguidas. Corta a la hora `hastaMs` (lo que falte, mañana). */
+export async function revisarReglasPorMargen(org: string, hastaMs: number): Promise<{ revisadas: number; pendientes: number }> {
+  const filas = await consulta<{ producto_id: number }>(`
+    select producto_id::int from seguimiento_regla where organizacion_id = $1 and modo <> 'apagada' and piso_margen_pct is not null
+     order by revisada_ts nulls first`, [org]);
+  let n = 0;
+  for (const x of filas) {
+    if (Date.now() > hastaMs) break;
+    await revisarRegla(org, x.producto_id).catch((e) => console.error("[seguimiento regla diaria]", x.producto_id, e));
+    n++;
+  }
+  return { revisadas: n, pendientes: filas.length - n };
+}
+
 /** Todo lo que muestra la caja «Regla de precio»: la regla, la Clásica de hoy, la referencia y qué haría. */
 export async function vistaRegla(org: string, productoId: number) {
   const regla = await reglaDe(org, productoId);
   const lista = await listaClasica(org).catch(() => null);
   const variaciones = await consulta<{ id: number; sku: string }>(
     "select id::int, sku from variacion where organizacion_id = $1 and producto_id = $2 and estado <> 'archivada' order by id", [org, productoId]);
-  const clasicas = lista ? await Promise.all(variaciones.map(async (v) => ({ sku: v.sku, ars: (await precioDe(org, v.id, lista))?.lista.ars ?? null }))) : [];
+  // Los datos del piso por margen de cada variación: van también a la vista previa (calcula el piso con el margen que se escribe).
+  const bases = await basesPiso(org, variaciones.map((v) => v.id)).catch(() => new Map<number, BasePiso | null>());
+  const clasicas = lista ? await Promise.all(variaciones.map(async (v) => ({ sku: v.sku, ars: (await precioDe(org, v.id, lista))?.lista.ars ?? null, base: bases.get(v.id) ?? null }))) : [];
   const ref = await referenciaDe(org, productoId, regla.modo === "apagada" && regla.contra === "una" && !regla.seguimientoId ? REGLA_VACIA : regla);
   const objetivo = ref ? objetivoDe(ref.precio, regla.como, regla.diferencia) : null;
   const [ajustes, propuestas] = await Promise.all([

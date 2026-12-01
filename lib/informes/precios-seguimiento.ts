@@ -5,11 +5,12 @@
 // producto («Aplicar»), y de la lista de precios lo lleva el esquema de precios a Mercado Libre.
 
 import { consulta } from "@/lib/erp/base";
-import { decidir, objetivoDe, type ComoRegla } from "@/lib/seguimiento/regla-calculo";
+import { decidir, objetivoDe, pisoDe, techoDe, type ComoRegla } from "@/lib/seguimiento/regla-calculo";
+import { basesPiso } from "@/lib/seguimiento/piso";
 
 export type FilaPrecioSeguimiento = {
   producto_id: number; sku: string; titulo: string; fotos: string[] | null; modo: string;
-  costo: number | null; piso: number; techo: number | null; clasica: number | null;
+  costo: number | null; piso: number | null; piso_margen: number | null; techo: number | null; clasica: number | null;
   referencia: number | null; vendedor: string | null; item_id: string | null; permalink: string | null; leido_ts: Date | null; estado_ref: string | null;
   objetivo: number | null; nuevo: number | null; motivo: string; cambio_pct: number | null; que: "sube" | "baja" | "queda" | "sin_dato";
 };
@@ -17,13 +18,13 @@ export type FilaPrecioSeguimiento = {
 export async function preciosSeguimiento(org: string): Promise<FilaPrecioSeguimiento[]> {
   const filas = await consulta<{
     producto_id: number; sku: string; titulo: string; fotos: string[] | null; modo: string; como: ComoRegla; diferencia: number;
-    costo: number | null; piso: number; techo: number | null; subir: boolean; clasica: number | null;
+    costo: number | null; piso: number | null; piso_margen: number | null; techo: number | null; subir: boolean; clasica: number | null; variacion_id: number;
     referencia: number | null; vendedor: string | null; item_id: string | null; permalink: string | null; leido_ts: Date | null; estado_ref: string | null;
   }>(`
     with lista as (select id from lista_precios where organizacion_id = $1
                     order by lower(nombre) in ('clásicas', 'clasicas', 'clásica', 'clasica') desc, orden, id limit 1),
     tc as (select tc_del_dia($1, current_date)::float8 tc)
-    select p.id::int producto_id, va.sku, p.titulo, r.modo, r.como, r.diferencia::float8, r.piso::float8, r.techo::float8, r.subir,
+    select p.id::int producto_id, va.sku, p.titulo, r.modo, r.como, r.diferencia::float8, r.piso::float8, r.piso_margen_pct::float8 piso_margen, r.techo::float8, r.subir, va.id::int variacion_id,
            (select array_agg(pf.url order by pf.orden) from producto_foto pf where pf.producto_id = p.id) fotos,
            round(va.costo_ultimo_usd * tc.tc)::float8 costo,
            (select pd.lista_ars from lista, precio_de($1, va.id, lista.id) pd)::float8 clasica,
@@ -40,13 +41,17 @@ export async function preciosSeguimiento(org: string): Promise<FilaPrecioSeguimi
          order by s.precio nulls last limit 1) ref on true
      where r.organizacion_id = $1 and r.modo <> 'apagada'
      order by va.sku`, [org]);
+  // El piso por margen se calcula con el costo al dólar del día, igual que la regla (lib/seguimiento/piso.ts).
+  const bases = await basesPiso(org, filas.filter((f) => f.piso_margen != null).map((f) => f.variacion_id));
   return filas.map((f) => {
+    const piso = pisoDe({ piso: f.piso, pisoMargen: f.piso_margen }, bases.get(f.variacion_id));
     const conRef = f.referencia != null && f.estado_ref === "activa";
     const objetivo = conRef ? objetivoDe(f.referencia!, f.como, f.como === "igual" ? 0 : f.diferencia) : null;
-    const d = conRef && f.clasica != null ? decidir(f.clasica, objetivo!, f.piso, f.subir ? f.techo : null) : { nuevo: null, motivo: f.clasica == null ? "sin precio en la Clásica" : "sin precio leído del competidor" };
-    const que = !conRef || f.clasica == null ? "sin_dato" : d.nuevo == null ? "queda" : d.nuevo > f.clasica ? "sube" : "baja";
+    const d = conRef && f.clasica != null && piso ? decidir(f.clasica, objetivo!, piso, f.subir ? techoDe(f.techo, piso) : null)
+      : { nuevo: null, motivo: f.clasica == null ? "sin precio en la Clásica" : !piso ? "sin costo en dólares para el piso" : "sin precio leído del competidor" };
+    const que = !conRef || f.clasica == null || !piso ? "sin_dato" : d.nuevo == null ? "queda" : d.nuevo > f.clasica ? "sube" : "baja";
     return {
-      producto_id: f.producto_id, sku: f.sku, titulo: f.titulo, fotos: f.fotos, modo: f.modo, costo: f.costo, piso: f.piso, techo: f.techo, clasica: f.clasica,
+      producto_id: f.producto_id, sku: f.sku, titulo: f.titulo, fotos: f.fotos, modo: f.modo, costo: f.costo, piso, piso_margen: f.piso_margen, techo: f.techo, clasica: f.clasica,
       referencia: f.referencia, vendedor: f.vendedor, item_id: f.item_id, permalink: f.permalink, leido_ts: f.leido_ts, estado_ref: f.estado_ref,
       objetivo, nuevo: d.nuevo, motivo: d.motivo, cambio_pct: d.nuevo != null && f.clasica ? Math.round((d.nuevo / f.clasica - 1) * 1000) / 10 : null, que,
     };

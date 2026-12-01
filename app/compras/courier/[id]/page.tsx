@@ -1,5 +1,5 @@
 // Ficha de una compra por courier: flete por kilo, % courier e ingreso (lápiz arriba a la derecha) y sus productos con
-// el costo de cada uno: (FOB + peso × flete por kilo) × (1 + % courier), en dólares y en pesos al dólar de hoy
+// el costo de cada uno: FOB × (1 + % courier) + peso × flete por kilo, en dólares y en pesos al dólar de hoy
 // (costo de reposición). «Grabar costos en los productos» deja FOB, último costo y peso en cada producto.
 
 import Link from "next/link";
@@ -40,7 +40,7 @@ export default async function FichaCompraCourier({ params, searchParams }: { par
   const usd = (n: number, dec = 2) => `US$ ${formatearNumero(Math.round(n * 10 ** dec) / 10 ** dec, "decimal")}`;
   return (
     <Pantalla titulo={`Compra ${c.nombre}`} camino={[{ texto: c.nombre }]}
-      subtitulo="Costo de cada producto = (FOB + peso × flete por kilo) × (1 + % courier). En pesos, al dólar de hoy (costo de reposición)."
+      subtitulo="Costo de cada producto = FOB × (1 + % courier) + peso × flete por kilo (el % courier va sólo sobre el FOB). En pesos, al dólar de hoy (costo de reposición)."
       acciones={
         <span className="inline-flex flex-wrap items-center gap-2">
           {!editando && <BotonConfirmar accion={accionGrabarCostosCourier} campos={{ id: String(cid) }} clase={VERDE} texto="Grabar costos en los productos"

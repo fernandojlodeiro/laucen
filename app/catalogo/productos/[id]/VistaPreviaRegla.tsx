@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { leerNumero } from "@/lib/numeros";
-import { simular, type Candidata, type ComoRegla, type Parametros } from "@/lib/seguimiento/regla-calculo";
+import { simular, type BasePiso, type Candidata, type ComoRegla, type Parametros } from "@/lib/seguimiento/regla-calculo";
 import ResultadoRegla from "./ResultadoRegla";
 
 function leerForm(f: HTMLFormElement): { prendida: boolean; p: Parametros } {
@@ -18,12 +18,12 @@ function leerForm(f: HTMLFormElement): { prendida: boolean; p: Parametros } {
       contra: contra === "mas_barato" ? "mas_barato" : "una", seguimientoId: contra === "mas_barato" ? null : Number(contra) || null,
       como: (["igual", "pesos", "pct"].includes(como) ? como : "pesos") as ComoRegla,
       diferencia: leerNumero(fd.get("diferencia")) ?? 0, piso: leerNumero(fd.get("piso")),
-      subir: fd.get("subir") === "1", techo: leerNumero(fd.get("techo")),
+      subir: fd.get("subir") === "1", techo: leerNumero(fd.get("techo")), pisoMargen: leerNumero(fd.get("piso_margen")),
     },
   };
 }
 
-export default function VistaPreviaRegla({ form, clasicas, candidatas }: { form: string; clasicas: { sku: string; ars: number | null }[]; candidatas: Candidata[] }) {
+export default function VistaPreviaRegla({ form, clasicas, candidatas }: { form: string; clasicas: { sku: string; ars: number | null; base: BasePiso | null }[]; candidatas: Candidata[] }) {
   const [v, setV] = useState<ReturnType<typeof leerForm> | null>(null);
   useEffect(() => {
     const f = document.getElementById(form) as HTMLFormElement | null;
