@@ -567,7 +567,9 @@ async function leerCatalogo(org: string, cuenta: CuentaMl, seguidas: Seguida[]):
     if (r.status === 403 || r.status === 401) { sinPermiso.push(...lista.filter((s) => !s.item_id.startsWith("MLAU"))); }
     for (const s of lista) {
       if (r.status !== 200) {
-        await consulta("update seguimiento_pub set intento_ts = now(), error = $2 where id = $1", [s.id, `Mercado Libre contestó ${r.status} al leer el catálogo ${cat}.`]);
+        // Si se acaba de leer con Apify (recién se supo que compite en un catálogo), no se pisa esa lectura con el error.
+        await consulta(`update seguimiento_pub set intento_ts = now(), error = $2 where id = $1
+                         and (leido_ts is null or leido_ts < now() - interval '10 minutes')`, [s.id, `Mercado Libre contestó ${r.status} al leer el catálogo ${cat}.`]);
         continue;
       }
       // Una MLAU (producto de vendedor) no figura por su número: se la reconoce por el vendedor.
