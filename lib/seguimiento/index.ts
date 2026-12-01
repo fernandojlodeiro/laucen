@@ -544,8 +544,11 @@ async function anotarLectura(org: string, segId: number, fuente: "api" | "apify"
 type Seguida = { id: number; item_id: string; catalogo_id: string | null; permalink: string | null; producto_id: number; vendedor_id: number | null };
 
 /** Las de catálogo, por la API (gratis): /products/{catálogo}/items trae a todos los que compiten. */
-async function leerCatalogo(org: string, cuenta: CuentaMl, seguidas: Seguida[]): Promise<number> {
+/** Lee las de catálogo por la API (gratis). Devuelve cuántas leyó y las que Mercado Libre no dejó leer (403/401 desde el
+ *  1/12 en muchos catálogos): ésas se leen como comunes, con Apify, para no quedar con datos viejos. */
+async function leerCatalogo(org: string, cuenta: CuentaMl, seguidas: Seguida[]): Promise<{ leidas: number; sinPermiso: Seguida[] }> {
   let leidas = 0;
+  const sinPermiso: Seguida[] = [];
   const porCatalogo = new Map<string, Seguida[]>();
   for (const s of seguidas) porCatalogo.set(s.catalogo_id!, [...(porCatalogo.get(s.catalogo_id!) ?? []), s]);
   for (const [cat, lista] of porCatalogo) {
@@ -561,6 +564,7 @@ async function leerCatalogo(org: string, cuenta: CuentaMl, seguidas: Seguida[]):
     }
     const r = await ml<{ results?: { item_id: string; price?: number; original_price?: number | null; currency_id?: string; listing_type_id?: string; seller_id?: number;
       official_store_id?: number | null; shipping?: { free_shipping?: boolean }; international_delivery_mode?: string | null }[] }>(cuenta, "GET", `/products/${cat}/items?limit=100`);
+    if (r.status === 403 || r.status === 401) { sinPermiso.push(...lista.filter((s) => !s.item_id.startsWith("MLAU"))); }
     for (const s of lista) {
       if (r.status !== 200) {
         await consulta("update seguimiento_pub set intento_ts = now(), error = $2 where id = $1", [s.id, `Mercado Libre contestó ${r.status} al leer el catálogo ${cat}.`]);
@@ -591,7 +595,7 @@ async function leerCatalogo(org: string, cuenta: CuentaMl, seguidas: Seguida[]):
       leidas++;
     }
   }
-  return leidas;
+  return { leidas, sinPermiso };
 }
 
 /** Las comunes, con Apify por su dirección, dentro del tope. De a tandas chicas que corren en paralelo (Fer, 12/10:
@@ -741,14 +745,17 @@ export async function leerSeguidas(org: string, o: { productoId?: number; todas?
   const mlauOk = new Set<number>();
   if (cuenta) for (const s of mlau) if (await leerUserProduct(cuenta, s)) mlauOk.add(s.id);
   const deCatalogo = cuenta ? seguidas.filter((s) => s.catalogo_id) : [];
-  let catalogo = deCatalogo.length ? await leerCatalogo(org, cuenta, deCatalogo) : 0;
-  const comunes = seguidas.filter((s) => !deCatalogo.includes(s) && !mlau.includes(s));
+  const lc = deCatalogo.length ? await leerCatalogo(org, cuenta, deCatalogo) : { leidas: 0, sinPermiso: [] as Seguida[] };
+  let catalogo = lc.leidas;
+  const comunes = [...seguidas.filter((s) => !deCatalogo.includes(s) && !mlau.includes(s)), ...lc.sinPermiso];
   const { leidas, sinPresupuesto } = await leerComunes(org, comunes);
   if (cuenta) {
     // Si Apify dijo que compite en un catálogo, se completa por la API (gratis): vendedor, tipo y el título del catálogo.
     const ahoraCatalogo = await consulta<Seguida>(`select id::int, item_id, catalogo_id, permalink, producto_id::int, vendedor_id::float8 vendedor_id
       from seguimiento_pub where id = any($1::bigint[]) and catalogo_id is not null`, [comunes.map((s) => s.id)]);
-    if (ahoraCatalogo.length) catalogo += await leerCatalogo(org, cuenta, ahoraCatalogo);
+    // (sin las que ya se leyeron con Apify porque el catálogo no dejaba)
+    const otraVez = ahoraCatalogo.filter((c) => !lc.sinPermiso.some((x) => x.id === c.id));
+    if (otraVez.length) catalogo += (await leerCatalogo(org, cuenta, otraVez)).leidas;
     // La entrega de las comunes, por la API (gratis), aunque no haya quedado presupuesto para leerlas con Apify.
     for (const x of comunes.filter((s) => !ahoraCatalogo.some((c) => c.id === s.id))) {
       const d = await diasDeEntrega(cuenta, x.item_id);
