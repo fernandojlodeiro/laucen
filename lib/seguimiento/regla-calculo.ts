@@ -63,6 +63,16 @@ export function costosMlPiso(b: BasePiso, precio: number): number {
 /** Lo que queda de una venta a este precio después de Mercado Libre. Pura. */
 export const netoDe = (b: BasePiso, precio: number) => precio - costosMlPiso(b, precio);
 
+/** La ganancia sobre el costo de vender la Clásica a este precio (Fer, 2/12), en %: lo que queda después de Mercado
+ *  Libre, contra el costo en dólares al dólar del día. La misma cuenta que el piso y el techo. Pura. */
+export const margenSobreCosto = (b: BasePiso, precio: number) => (netoDe(b, precio) / (b.costoUsd * b.tc) - 1) * 100;
+
+/** « (23,4 % s/costo)» para poner al lado de un precio; vacío si no hay costo. Pura. */
+export function textoMargen(b: BasePiso | null | undefined, precio: number | null | undefined): string {
+  if (!b || precio == null || !(b.costoUsd > 0)) return "";
+  return ` (${margenSobreCosto(b, precio).toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} % s/costo)`;
+}
+
 /** El piso: el precio entero más bajo que deja el costo de hoy × (1 + margen). Como el cargo fijo y el envío van por
  *  tramos, lo neto no siempre sube con el precio: se busca el más bajo desde el que, de ahí para arriba, siempre alcanza. Pura. */
 export function pisoPorMargen(b: BasePiso, margenPct: number): number {
@@ -97,7 +107,7 @@ export function referenciaEntre(c: Candidata[], p: Pick<Parametros, "contra" | "
 
 export type Simulacion = {
   referencia: Candidata | null; objetivo: number | null;
-  filas: { sku: string; actual: number | null; nuevo: number | null; motivo: string }[];
+  filas: { sku: string; actual: number | null; nuevo: number | null; motivo: string; base?: BasePiso | null }[];
 };
 
 /** Lo que pide mirar una persona (pantalla «Para revisar»): la competencia está más barata que el piso, no queda
@@ -136,9 +146,9 @@ export function decidirVariacion(actual: number, referencia: number | null, p: P
 export function simular(clasicas: { sku: string; ars: number | null; base?: BasePiso | null }[], candidatas: Candidata[], p: Parametros): Simulacion {
   const ref = referenciaEntre(candidatas, p);
   const filas = clasicas.map((c) => {
-    if (c.ars == null) return { sku: c.sku, actual: null, nuevo: null, motivo: "sin precio en la lista" };
+    if (c.ars == null) return { sku: c.sku, actual: null, nuevo: null, motivo: "sin precio en la lista", base: c.base ?? null };
     const d = decidirVariacion(c.ars, ref?.precio ?? null, p, c.base);
-    return { sku: c.sku, actual: c.ars, nuevo: d.nuevo, motivo: d.motivo };
+    return { sku: c.sku, actual: c.ars, nuevo: d.nuevo, motivo: d.motivo, base: c.base ?? null };
   });
   return { referencia: ref, objetivo: ref ? objetivoDe(ref.precio!, p.como, p.como === "igual" ? 0 : p.diferencia) : null, filas };
 }

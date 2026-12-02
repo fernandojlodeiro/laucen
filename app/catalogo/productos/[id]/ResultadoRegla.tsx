@@ -4,23 +4,27 @@
 // Sin base: lo usan el cuadro de arriba (servidor) y la vista previa mientras se edita (navegador).
 
 import { formatearNumero } from "@/lib/numeros";
-import type { Simulacion } from "@/lib/seguimiento/regla-calculo";
+import { textoMargen, type Simulacion } from "@/lib/seguimiento/regla-calculo";
 
 const $ = (n: number) => `$ ${formatearNumero(n, "entero")}`;
 const pct = (n: number) => `${Math.abs(n).toLocaleString("es-AR", { maximumFractionDigits: 1 })} %`;
 const VERDE = "text-[#1F6E4A]", ROJO = "text-[#C03420]";
+/** El % de ganancia sobre el costo al lado de cada precio (Fer, 2/12), chico y gris. */
+const M = ({ t }: { t: string }) => (t ? <span className="text-[0.75em] font-normal text-[#5C6B76]">{t}</span> : null);
 
 export default function ResultadoRegla({ s, prendida, titulo }: { s: Simulacion; prendida: boolean; titulo?: string }) {
   if (!s.referencia && !(prendida && s.filas.some((f) => f.nuevo != null))) {
     return <div className="text-sm text-[#5C6B76]">{titulo && <b className="block text-xs mb-1">{titulo}</b>}Sin referencia: ninguna seguida activa con precio leído (sin las excluidas ni las internacionales).</div>;
   }
   const varias = s.filas.length > 1;
+  // Para la referencia y el objetivo, el costo de la variación principal.
+  const b0 = s.filas[0]?.base ?? null;
   return (
     <div className="grid gap-1">
       {titulo && <b className="text-xs">{titulo}</b>}
       <div className="text-xs text-[#5C6B76]">
-        {s.referencia ? <>Referencia: <b className="text-[#1A2A36]">{s.referencia.nombre}</b> a <b className="text-[#1A2A36]">{$(s.referencia.precio!)}</b>
-          {prendida && s.objetivo != null && <> · objetivo de la regla {$(s.objetivo)}</>}</>
+        {s.referencia ? <>Referencia: <b className="text-[#1A2A36]">{s.referencia.nombre}</b> a <b className="text-[#1A2A36]">{$(s.referencia.precio!)}</b><M t={textoMargen(b0, s.referencia.precio)} />
+          {prendida && s.objetivo != null && <> · objetivo de la regla {$(s.objetivo)}<M t={textoMargen(b0, s.objetivo)} /></>}</>
           : <>Ninguna seguida activa: la Clásica va al techo.</>}
       </div>
       {s.filas.map((f) => {
@@ -32,7 +36,7 @@ export default function ResultadoRegla({ s, prendida, titulo }: { s: Simulacion;
           return (
             <div key={f.sku} className="text-lg leading-snug">
               {varias && <span className="font-mono text-sm mr-2">{f.sku}</span>}
-              Tu Clásica {$(f.actual)}:{" "}
+              Tu Clásica {$(f.actual)}<M t={textoMargen(f.base, f.actual)} />:{" "}
               {dif === 0 ? <b>igual que la referencia</b>
                 : <b className={d > 0 ? ROJO : VERDE}>{$(Math.abs(dif))} {d > 0 ? "más arriba" : "más abajo"} ({Math.abs(d) < 0.1 ? "menos de 0,1 %" : pct(d)})</b>}
             </div>
@@ -42,7 +46,7 @@ export default function ResultadoRegla({ s, prendida, titulo }: { s: Simulacion;
           return (
             <div key={f.sku} className="text-lg leading-snug">
               {varias && <span className="font-mono text-sm mr-2">{f.sku}</span>}
-              Se queda en {$(f.actual)} <span className="text-sm text-[#5C6B76]">({f.motivo})</span>
+              Se queda en {$(f.actual)}<M t={textoMargen(f.base, f.actual)} /> <span className="text-sm text-[#5C6B76]">({f.motivo})</span>
             </div>
           );
         }
@@ -50,7 +54,7 @@ export default function ResultadoRegla({ s, prendida, titulo }: { s: Simulacion;
         return (
           <div key={f.sku} className="text-lg leading-snug">
             {varias && <span className="font-mono text-sm mr-2">{f.sku}</span>}
-            {$(f.actual)} → <b className={d > 0 ? VERDE : ROJO}>{$(f.nuevo)}</b>{" "}
+            {$(f.actual)}<M t={textoMargen(f.base, f.actual)} /> → <b className={d > 0 ? VERDE : ROJO}>{$(f.nuevo)}</b><M t={textoMargen(f.base, f.nuevo)} />{" "}
             <span className={`text-sm font-semibold ${d > 0 ? VERDE : ROJO}`}>{d > 0 ? "▲ sube" : "▼ baja"} {$(Math.abs(d))} ({pct((d / f.actual) * 100)})</span>
             {f.motivo && <span className="text-sm text-[#5C6B76]"> · {f.motivo}</span>}
           </div>

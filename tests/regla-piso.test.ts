@@ -89,3 +89,15 @@ test("referencia rara: menos del 40 % de la Clásica", () => {
   assert.ok(decidirVariacion(4780, 170, P, b).avisos.includes("rara"));
   assert.ok(!decidirVariacion(4780, 4500, P, b).avisos.includes("rara"));
 });
+
+// ── % de ganancia sobre el costo de un precio (Fer, 2/12) ──
+import { margenSobreCosto, textoMargen } from "@/lib/seguimiento/regla-calculo";
+
+test("margen sobre el costo: el piso del 15 % da 15 % (o apenas más, por redondear el precio)", () => {
+  const b = base(3.02);
+  const m = margenSobreCosto(b, ppm(b, 15));
+  assert.ok(m >= 15 && m < 15.1, String(m));
+  assert.ok(margenSobreCosto(b, ppm(b, 100)) >= 100);
+  assert.equal(textoMargen(null, 1000), "");
+  assert.match(textoMargen(b, ppm(b, 15)), /^ \(15,\d % s\/costo\)$/);
+});

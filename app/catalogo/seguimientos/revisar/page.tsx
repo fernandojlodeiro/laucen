@@ -11,7 +11,7 @@ import Pestanas from "@/app/componentes/Pestanas";
 import { entrarErp, Pantalla, Avisos, Estado, CAJA_TABLA, TABLA, THEAD, TH, THN, TR, TD, TDN } from "@/app/componentes/erp";
 import { SUAVE } from "@/app/botones";
 import { basesPiso } from "@/lib/seguimiento/piso";
-import { AVISOS, pisoDe, pisoPorMargen, type Aviso } from "@/lib/seguimiento/regla-calculo";
+import { AVISOS, pisoDe, pisoPorMargen, textoMargen, type Aviso } from "@/lib/seguimiento/regla-calculo";
 import { formatearNumero } from "@/lib/numeros";
 import { fechaHora } from "@/app/ventas/formato";
 import { accionAvisoRevisado } from "./acciones";
@@ -19,6 +19,8 @@ import { accionAvisoRevisado } from "./acciones";
 export const dynamic = "force-dynamic";
 
 const pesos = (n: number | null) => (n == null ? "—" : `$ ${formatearNumero(Math.round(n), "pesos")}`);
+/** El % de ganancia sobre el costo debajo de cada precio (Fer, 2/12). */
+const M = ({ t }: { t: string }) => (t ? <span className="block text-right text-[10px] text-[#5C6B76] whitespace-nowrap">{t.trim()}</span> : null);
 const TONO: Record<Aviso | "cambio", "rojo" | "amarillo" | "azul" | "gris"> = { piso: "rojo", sin_competencia: "amarillo", rara: "amarillo", cambio: "azul" };
 
 type Fila = {
@@ -86,15 +88,15 @@ export default async function ParaRevisar({ searchParams }: { searchParams: Prom
                     <span className="flex flex-wrap gap-1">{f.avisos.map((a) => <Estado key={a} texto={AVISOS[a]} tono={TONO[a]} />)}</span>
                     {f.resultado && <span className="block text-[10px] text-[#5C6B76] mt-0.5 max-w-96 line-clamp-2" title={f.resultado}>{f.resultado}</span>}
                   </td>
-                  <td className={TDN}>{pesos(f.clasica)}</td>
-                  <td className={TDN}>{pesos(piso)}{f.piso_margen != null && <span className="block text-[10px] text-[#5C6B76]">{f.piso_margen.toLocaleString("es-AR")} % s/costo</span>}</td>
-                  <td className={TDN}>{pesos(techo)}{f.techo_margen != null && <span className="block text-[10px] text-[#5C6B76]">{f.techo_margen.toLocaleString("es-AR")} % s/costo</span>}</td>
+                  <td className={TDN}>{pesos(f.clasica)}<M t={textoMargen(b, f.clasica)} /></td>
+                  <td className={TDN}>{pesos(piso)}<M t={textoMargen(b, piso)} /></td>
+                  <td className={TDN}>{pesos(techo)}<M t={textoMargen(b, techo)} /></td>
                   <td className={TD}>
                     {f.ref_precio == null ? <span className="text-[#5C6B76]">ninguna activa</span> : <>
                       {f.ref_permalink
                         ? <a href={f.ref_permalink} target="_blank" rel="noopener noreferrer" className="text-[#16577F] hover:underline">{f.ref_vendedor ?? f.ref_item} ↗</a>
                         : (f.ref_vendedor ?? f.ref_item)}
-                      <span className="block text-right tabular-nums">{pesos(f.ref_precio)}</span>
+                      <span className="block text-right tabular-nums">{pesos(f.ref_precio)}</span><M t={textoMargen(b, f.ref_precio)} />
                     </>}
                   </td>
                   <td className={`${TDN} whitespace-nowrap text-[11px]`}>{f.avisos_ts ? fechaHora(f.avisos_ts) : "—"}</td>

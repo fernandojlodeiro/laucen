@@ -8,7 +8,7 @@ import { vistaRegla, MODOS_REGLA, COMO_REGLA } from "@/lib/seguimiento/regla";
 import { BotonesFicha, Dato, Estado, TituloSeccion, CAJA, CAMPO, ETIQUETA } from "@/app/componentes/erp";
 import CampoNumero from "@/app/componentes/CampoNumero";
 import { PRIMARIO, SUAVE } from "@/app/botones";
-import { simular, pisoDe, pisoPorMargen, type Candidata } from "@/lib/seguimiento/regla-calculo";
+import { simular, pisoDe, pisoPorMargen, textoMargen, type Candidata } from "@/lib/seguimiento/regla-calculo";
 import { textoPiso, TECHO_MARGEN_GENERAL } from "@/lib/seguimiento/regla";
 import ResultadoRegla from "./ResultadoRegla";
 import VistaPreviaRegla from "./VistaPreviaRegla";
@@ -41,6 +41,8 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
   const hoy = simular(v.clasicas, candidatas, r);
   // El piso de hoy (la variación principal): con margen, sale del costo al dólar del día.
   const base0 = v.clasicas[0]?.base ?? null;
+  // El % de ganancia sobre el costo al lado de cada precio (Fer, 2/12): con el costo y el dólar de hoy de cada variación.
+  const baseDe = (sku: string) => v.clasicas.find((c) => c.sku === sku)?.base ?? base0;
   const pisoHoy = pisoDe(r, base0);
   // Una regla nueva arranca con el margen mínimo general (Fer, 1/12: 15 % sobre el costo).
   const nueva = r.modo === "apagada" && r.piso == null && r.pisoMargen == null;
@@ -121,18 +123,18 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
           <Dato etiqueta="Cómo">{comoTexto}</Dato>
           {r.pisoMargen != null ? (
             <Dato etiqueta={`Piso: ${r.pisoMargen.toLocaleString("es-AR")} % sobre el costo (hoy)`} numero
-              ayuda={base0 ? `${textoPiso(r.pisoMargen, base0)}.` : undefined}>{pisoHoy != null ? pesos(pisoHoy) : "sin costo en dólares"}</Dato>
+              ayuda={base0 ? `${textoMargen(base0, pisoHoy).trim()} · ${textoPiso(r.pisoMargen, base0)}.` : undefined}>{pisoHoy != null ? pesos(pisoHoy) : "sin costo en dólares"}</Dato>
           ) : (
-            <Dato etiqueta="Piso: la Clásica nunca baja de" numero>{r.piso != null ? pesos(r.piso) : null}</Dato>
+            <Dato etiqueta="Piso: la Clásica nunca baja de" numero ayuda={textoMargen(base0, r.piso).trim() || undefined}>{r.piso != null ? pesos(r.piso) : null}</Dato>
           )}
           <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" checked={r.subir} disabled readOnly className="h-4 w-4 shrink-0 accent-[#16577F]" /> También subir
           </label>
           {r.techoMargen != null ? (
             <Dato etiqueta={`Techo sin competencia: ${r.techoMargen.toLocaleString("es-AR")} % sobre el costo (hoy)`} numero
-              ayuda={base0 ? `${textoPiso(r.techoMargen, base0)}.` : undefined}>{techoHoy != null ? pesos(techoHoy) : "sin costo en dólares"}</Dato>
+              ayuda={base0 ? `${textoMargen(base0, techoHoy).trim()} · ${textoPiso(r.techoMargen, base0)}.` : undefined}>{techoHoy != null ? pesos(techoHoy) : "sin costo en dólares"}</Dato>
           ) : (
-            <Dato etiqueta="Techo: la Clásica nunca sube de" numero>{r.subir && r.techo != null ? pesos(r.techo) : null}</Dato>
+            <Dato etiqueta="Techo: la Clásica nunca sube de" numero ayuda={r.subir ? textoMargen(base0, r.techo).trim() || undefined : undefined}>{r.subir && r.techo != null ? pesos(r.techo) : null}</Dato>
           )}
         </div>
       )}
@@ -144,7 +146,7 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
       {v.propuestas > 0 && (
         <div className="mt-3 rounded-lg border border-[#F2D27A] bg-[#FFF8E5] p-3 text-xs flex flex-wrap items-center justify-between gap-2">
           <span>
-            <b>Propuesto:</b> {v.ajustes.filter((a) => a.estado === "propuesto").map((a) => `${a.sku} de ${pesos(a.antes)} a ${pesos(a.nuevo)}`).join(" · ")}
+            <b>Propuesto:</b> {v.ajustes.filter((a) => a.estado === "propuesto").map((a) => `${a.sku} de ${pesos(a.antes)}${textoMargen(baseDe(a.sku), a.antes)} a ${pesos(a.nuevo)}${textoMargen(baseDe(a.sku), a.nuevo)}`).join(" · ")}
           </span>
           <span className="flex items-center gap-2">
             <form action={accionAplicarPropuesta}><input type="hidden" name="producto_id" value={campos.producto_id} /><button className={PRIMARIO}>Aplicar</button></form>
@@ -167,8 +169,8 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
                 <tr key={a.id}>
                   <td className="pr-4 py-0.5 whitespace-nowrap">{fecha(a.ts)}</td>
                   <td className="pr-4 py-0.5">{a.sku}</td>
-                  <td className="pr-4 py-0.5 text-right">{pesos(a.antes)}</td>
-                  <td className="pr-4 py-0.5 text-right">{pesos(a.nuevo)}</td>
+                  <td className="pr-4 py-0.5 text-right whitespace-nowrap">{pesos(a.antes)}<span className="text-[#5C6B76]">{textoMargen(baseDe(a.sku), a.antes)}</span></td>
+                  <td className="pr-4 py-0.5 text-right whitespace-nowrap">{pesos(a.nuevo)}<span className="text-[#5C6B76]">{textoMargen(baseDe(a.sku), a.nuevo)}</span></td>
                   <td className="pr-4 py-0.5">{a.referencia ?? "—"}</td>
                   <td className="py-0.5"><Estado texto={`${ESTADOS_AJUSTE[a.estado]?.t ?? a.estado}${a.modo === "automatico" ? " (automático)" : ""}`} tono={ESTADOS_AJUSTE[a.estado]?.tono ?? "gris"} /></td>
                 </tr>

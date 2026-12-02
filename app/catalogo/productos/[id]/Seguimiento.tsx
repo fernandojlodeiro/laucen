@@ -17,6 +17,8 @@ import { CAJA, CAJA_TABLA, TABLA, THEAD, TH, THN, TR, TD, TDN, CAMPO, Estado, Ti
 import BuscarSeguimiento from "./BuscarSeguimiento";
 import { reglaDe } from "@/lib/seguimiento/regla";
 import ReglaPrecio from "./ReglaPrecio";
+import { basesPiso } from "@/lib/seguimiento/piso";
+import { textoMargen, type BasePiso } from "@/lib/seguimiento/regla-calculo";
 import CasillaAccion from "@/app/componentes/CasillaAccion";
 import { accionSeguir, accionSeguirPorNumero, accionDejarDeSeguir, accionLeerSeguimiento, accionCerrarCatalogo, accionExcluirDeRegla, accionConfirmarSeguida, accionConfirmarTodas, accionReanudarSeguida, accionDescartarEncontrada, accionProductoRevisado } from "@/app/catalogo/productos/acciones-seguimiento";
 import type { PubJuzgada } from "@/lib/seguimiento/comparables";
@@ -52,13 +54,16 @@ const ESTADOS: Record<string, { t: string; tono: "verde" | "amarillo" | "gris" |
 
 const enlaceMl = (p: { permalink: string | null; item_id?: string; itemId?: string }) => p.permalink ?? enlaceDe(p.item_id ?? p.itemId ?? "");
 
-function Precio({ precio, original, moneda }: { precio: number | null; original: number | null; moneda: string | null }) {
+function Precio({ precio, original, moneda, base }: { precio: number | null; original: number | null; moneda: string | null; base?: BasePiso | null }) {
   if (precio == null) return <span className="text-[#5C6B76]">—</span>;
   const m = (moneda === "USD" ? "USD" : "ARS") as Moneda;
+  // Cuánto te dejaría vender a ese precio (Fer, 2/12): % de ganancia sobre el costo, después de Mercado Libre.
+  const margen = m === "ARS" ? textoMargen(base, precio).trim() : "";
   return (
     <span className="inline-flex flex-col items-end leading-tight">
       {original != null && original > precio && <span className="text-[10px] text-[#5C6B76] line-through">{formatear(original, m)}</span>}
       <b>{formatear(precio, m)}</b>
+      {margen && <span className="text-[10px] text-[#5C6B76] whitespace-nowrap" title="Lo que te dejaría vender tu Clásica a este precio: ganancia sobre el costo en dólares al dólar de hoy, después de lo que cobra Mercado Libre">{margen}</span>}
     </span>
   );
 }
@@ -119,6 +124,9 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
     descartadas(s.org.id, p.id).catch(() => new Set<string>()),
     revisionDe(s.org.id, p.id).catch(() => null),
   ]);
+  // El costo de la variación principal al dólar de hoy, para el % de ganancia sobre el costo de cada precio (Fer, 2/12).
+  const vp = await una<{ id: number }>("select id::int from variacion where producto_id = $1 and es_default", [p.id]);
+  const base = vp ? (await basesPiso(s.org.id, [vp.id]).catch(() => new Map<number, BasePiso | null>())).get(vp.id) ?? null : null;
   // La referencia de la regla de precio (si está prendida): la elegida o la más barata de las activas con precio. Si la
   // elegida deja de estar activa, la que sigue (Fer, 14/10), igual que en lib/seguimiento/regla.ts.
   const sirven = seguidas.filter((x) => x.estado === "activa" && x.precio != null && (x.moneda ?? "ARS") === "ARS" && !x.excluido && !x.internacional && x.confirmada)
@@ -200,7 +208,7 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
                     <StockCompetidor disponible={x.disponible} vendidos={x.vendidos} />
                   </td>
                   <td className={TDN}>
-                    <Precio precio={x.precio} original={x.precio_original} moneda={x.moneda} />
+                    <Precio precio={x.precio} original={x.precio_original} moneda={x.moneda} base={base} />
                     <UltimoCambio u={x.ultimo} desde={x.desde} />
                   </td>
                   <td className={TD}>{x.tipo_publicacion ? TIPOS[x.tipo_publicacion] ?? x.tipo_publicacion : "—"}{x.cuotas && <span className="block text-[10px] text-[#5C6B76]">{x.cuotas}</span>}</td>
@@ -313,7 +321,7 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
             Tocá «+ Seguir» en los que quieras; el tacho saca la lista (lo que ya seguís queda).
           </p>
           {c.resultados.length
-            ? <TablaEncontradas filas={[...c.resultados].sort((a, b) => (a.precio ?? Infinity) - (b.precio ?? Infinity))} productoId={p.id} seguidos={seguidosIds} demora={conf.demoraDias} />
+            ? <TablaEncontradas filas={[...c.resultados].sort((a, b) => (a.precio ?? Infinity) - (b.precio ?? Infinity))} productoId={p.id} seguidos={seguidosIds} demora={conf.demoraDias} base={base} />
             : <p className="text-xs text-[#5C6B76]">Mercado Libre no devolvió vendedores para ese catálogo.</p>}
         </section>
       ))}
@@ -345,7 +353,7 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
           </div>
         )}
         {busqueda && resultados.length > 0 && (
-          <TablaEncontradas filas={resultados} productoId={p.id} seguidos={seguidosIds} demora={conf.demoraDias} fuera={fuera} />
+          <TablaEncontradas filas={resultados} productoId={p.id} seguidos={seguidosIds} demora={conf.demoraDias} fuera={fuera} base={base} />
         )}
       </section>
     </div>
@@ -405,7 +413,7 @@ function Historial({ lecturas, moneda }: { lecturas: Lectura[]; moneda: string |
 }
 
 /** Una lista de publicaciones encontradas (búsqueda o catálogo pegado), con «+ Seguir» al lado de cada una. */
-function TablaEncontradas({ filas, productoId, seguidos, demora, fuera }: { filas: (PubJuzgada & { pack?: boolean })[]; productoId: number; seguidos: Set<string>; demora: number; fuera?: Set<string> }) {
+function TablaEncontradas({ filas, productoId, seguidos, demora, fuera, base }: { filas: (PubJuzgada & { pack?: boolean })[]; productoId: number; seguidos: Set<string>; demora: number; fuera?: Set<string>; base?: BasePiso | null }) {
   return (
     <div className={`${CAJA_TABLA} mt-2`}>
       <table className={TABLA}>
@@ -429,7 +437,7 @@ function TablaEncontradas({ filas, productoId, seguidos, demora, fuera }: { fila
                 </span>
               </td>
               <td className={TD}>{r.vendedor ?? "—"}{r.tiendaOficial && <span className="block text-[10px] text-[#1F6E4A]">Tienda oficial</span>}</td>
-              <td className={TDN}><Precio precio={r.precio} original={r.precioOriginal} moneda={r.moneda} /></td>
+              <td className={TDN}><Precio precio={r.precio} original={r.precioOriginal} moneda={r.moneda} base={base} /></td>
               <td className={`${TD} text-[11px]`}>{r.tipoPublicacion ? <b className="block">{TIPOS[r.tipoPublicacion] ?? r.tipoPublicacion}</b> : null}{r.cuotas ?? (r.tipoPublicacion ? null : "—")}</td>
               <td className={TD}><Entrega dias={r.entregaDias} demora={demora} gratis={r.envioGratis} /></td>
               <td className={`${TD} text-[11px] max-w-48`}>

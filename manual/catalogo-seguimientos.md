@@ -55,7 +55,7 @@ En la pestaña **Seguimiento** del producto, arriba de todo, un recuadro dice **
 - **Referencia rara**: la publicación que manda cuesta menos del 40 % de tu Clásica (suele ser otro producto, un pack o un precio de mentira) o más del triple del techo.
 - **Cambió quién manda**: la publicación de referencia es otra que en la revisión anterior (por ejemplo, porque la que mandaba se pausó).
 
-Arriba, pestañas por tipo de aviso con cuántos hay. Por producto: **Qué pasa** (los avisos y la última revisión de la regla), la **Clásica** de hoy, el **piso** y el **techo** de hoy (con su margen sobre el costo), la **referencia** (con la ↗ a Mercado Libre) y desde cuándo. **✓ Revisado** lo saca de la lista hasta que el aviso cambie. El SKU abre la pestaña Seguimiento del producto.
+Arriba, pestañas por tipo de aviso con cuántos hay. Por producto: **Qué pasa** (los avisos y la última revisión de la regla), la **Clásica** de hoy, el **piso** y el **techo** de hoy, la **referencia** (con la ↗ a Mercado Libre) y desde cuándo; debajo de cada precio, su % de ganancia sobre el costo (después de lo que cobra Mercado Libre, con el costo al dólar de hoy). **✓ Revisado** lo saca de la lista hasta que el aviso cambie. El SKU abre la pestaña Seguimiento del producto.
 
 ### Importar los seguimientos de Virtual Seller
 
