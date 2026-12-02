@@ -68,7 +68,10 @@ async function leerCatalogo(org: string, cuenta: CuentaMl, catalogo: string): Pr
   const vendedores = new Set<number>();
   for (let pag = 0; pag < 3; pag++) {
     const r = await ml<{ results?: { seller_id: number }[] }>(cuenta, "GET", `/products/${id}/items?limit=100&offset=${pag * 100}`);
-    const res = r.status === 200 ? r.datos.results ?? [] : [];
+    // Si ML no deja leer (desde el 23/11/2026 contesta 403 a este pedido), no se toca lo guardado: antes se borraban los
+    // vendedores conocidos del catálogo y quedaba vacío.
+    if (r.status !== 200) return;
+    const res = r.datos.results ?? [];
     for (const o of res) if (o.seller_id) vendedores.add(Number(o.seller_id));
     if (res.length < 100) break;
   }
