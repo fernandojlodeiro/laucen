@@ -75,6 +75,23 @@ export async function GET(req: Request) {
   const org = q.get("org") ?? "";
   if (q.get("accion") === "cruce" && /^[0-9a-f-]{36}$/i.test(org)) return Response.json(await armarCruce(org));
   if (q.get("accion") === "modelos") return Response.json(await Promise.all(candidatos().map(correrBanco)));
+  // ?accion=ml&ruta=/products/MLA…/items?limit=5 (Fer, 2/12: los catálogos contestan 403): el mismo GET con cada cuenta
+  // de Mercado Libre y sin llave, con el estado y el comienzo de la respuesta. Sólo lectura y sólo rutas de productos e ítems.
+  if (q.get("accion") === "ml" && /^\/(products|items|users\/me)[\w/?=&.,-]*$/.test(q.get("ruta") ?? "")) {
+    const ruta = q.get("ruta")!;
+    const { ml } = await import("@/lib/mercadolibre/api");
+    const cuentas = (await pool.query<{ id: number; nickname: string | null; organizacion_id: string }>("select id::int, nickname, organizacion_id from meli_cuenta order by id")).rows;
+    const salida: unknown[] = [];
+    for (const c of cuentas) {
+      const cuenta = await (await import("@/lib/mercadolibre/api")).cuentaPorId(c.organizacion_id, c.id);
+      if (!cuenta) continue;
+      const r = await ml(cuenta, "GET", ruta);
+      salida.push({ cuenta: c.nickname, status: r.status, datos: JSON.stringify(r.datos).slice(0, 600) });
+    }
+    const sin = await fetch(`https://api.mercadolibre.com${ruta}`, { headers: { accept: "application/json" }, cache: "no-store" }).catch(() => null);
+    salida.push({ cuenta: "(sin llave)", status: sin?.status ?? 0, datos: sin ? (await sin.text()).slice(0, 600) : null });
+    return Response.json(salida);
+  }
   const token = apifyToken();
   if (!token) return Response.json({ error: "Falta APIFY_TOKEN" });
   try {
