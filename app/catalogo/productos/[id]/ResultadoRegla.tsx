@@ -25,7 +25,7 @@ export default function ResultadoRegla({ s, prendida, titulo }: { s: Simulacion;
       <div className="text-xs text-[#5C6B76]">
         {s.referencia ? <>Referencia: <b className="text-[#1A2A36]">{s.referencia.nombre}</b> a <b className="text-[#1A2A36]">{$(s.referencia.precio!)}</b><M t={textoMargen(b0, s.referencia.precio)} />
           {prendida && s.objetivo != null && <> · objetivo de la regla {$(s.objetivo)}<M t={textoMargen(b0, s.objetivo)} /></>}</>
-          : <>Ninguna seguida activa: la Clásica va al techo.</>}
+          : <>Ninguna seguida activa: la Clásica sube al techo (si está más arriba, no se toca).</>}
       </div>
       {s.filas.map((f) => {
         if (f.actual == null) return <div key={f.sku} className="text-sm">{varias && <span className="font-mono mr-2">{f.sku}</span>}sin precio en la lista</div>;

@@ -145,8 +145,11 @@ export function decidirVariacion(actual: number, referencia: number | null, p: P
   const techo = p.techoMargen != null && base ? Math.max(pisoPorMargen(base, p.techoMargen), piso) : null;
   if (referencia == null) {
     if (techo == null) return { nuevo: null, motivo: "sin competencia activa", piso, techo, objetivo: null, avisos: ["sin_competencia"] };
-    return { nuevo: actual === techo ? null : techo, motivo: actual === techo ? "sin competencia activa: ya está en el techo" : "sin competencia activa: va al techo",
-      piso, techo, objetivo: techo, avisos: ["sin_competencia"] };
+    // El techo sólo sube (Fer, 2/12: SKU03027 bajaba de $ 38.499 a $ 19.288 «al techo»). Si la Clásica ya está en el
+    // techo o más arriba, no se toca.
+    if (actual >= techo) return { nuevo: null, motivo: actual === techo ? "sin competencia activa: ya está en el techo" : "sin competencia activa: ya está arriba del techo (el techo nunca baja el precio)",
+      piso, techo, objetivo: null, avisos: ["sin_competencia"] };
+    return { nuevo: techo, motivo: "sin competencia activa: sube al techo", piso, techo, objetivo: techo, avisos: ["sin_competencia"] };
   }
   const objetivo = objetivoDe(referencia, p.como, p.como === "igual" ? 0 : p.diferencia);
   const avisos: Aviso[] = [];

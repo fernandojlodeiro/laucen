@@ -70,7 +70,7 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
       </TituloSeccion>
       <p className="text-[11px] text-[#5C6B76] mb-3">
         Baja el precio de la <b>lista Clásicas</b> de este producto según lo que cobran las publicaciones que seguís. No toca Mercado Libre: desde la
-        lista, el esquema de precios lo lleva a todas las cuentas y todos los planes. Baja hasta el objetivo sin pasar el piso; con «También subir», también sube hasta el objetivo. Si no queda ninguna seguida activa, va al techo. Se revisa sola después de cada lectura y al grabar la regla; «Revisar ahora» la recalcula en el momento con lo ya leído (sin gastar). Sólo mira las seguidas <b>revisadas</b>: las 🤖 automáticas sin revisar no cuentan.
+        lista, el esquema de precios lo lleva a todas las cuentas y todos los planes. Baja hasta el objetivo sin pasar el piso; con «También subir», también sube hasta el objetivo. Si no queda ninguna seguida activa, sube al techo (el techo nunca baja el precio). Se revisa sola después de cada lectura y al grabar la regla; «Revisar ahora» la recalcula en el momento con lo ya leído (sin gastar). Sólo mira las seguidas <b>revisadas</b>: las 🤖 automáticas sin revisar no cuentan.
       </p>
 
       {editando ? (

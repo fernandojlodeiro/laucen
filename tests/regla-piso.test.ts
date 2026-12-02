@@ -65,11 +65,12 @@ test("simular con piso por margen: no baja del piso de cada variación", () => {
 import { decidirVariacion, pisoPorMargen as ppm, type Parametros } from "@/lib/seguimiento/regla-calculo";
 const P: Parametros = { contra: "mas_barato", seguimientoId: null, como: "pct", diferencia: 1, piso: null, pisoMargen: 15, subir: true, techo: null, techoMargen: 100 };
 
-test("sin competencia: la Clásica va al techo (sube o baja) y avisa", () => {
+test("sin competencia: la Clásica sube al techo (nunca baja) y avisa", () => {
   const b = base(3.02);
   const techo = ppm(b, 100);
   assert.equal(decidirVariacion(9000, null, P, b).nuevo, techo);
-  assert.equal(decidirVariacion(50000, null, P, b).nuevo, techo);
+  // El techo nunca baja el precio (Fer, 2/12).
+  assert.equal(decidirVariacion(50000, null, P, b).nuevo, null);
   assert.deepEqual(decidirVariacion(9000, null, P, b).avisos, ["sin_competencia"]);
   // Sin techo cargado, no cambia nada.
   assert.equal(decidirVariacion(9000, null, { ...P, techoMargen: null }, b).nuevo, null);

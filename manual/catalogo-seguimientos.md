@@ -51,7 +51,7 @@ En la pestaña **Seguimiento** del producto, arriba de todo, un recuadro dice **
 **Para revisar (N)**, arriba a la derecha ([abrir](/catalogo/seguimientos/revisar)), junta los productos con regla de precio en los que conviene que una persona mire algo. La regla los marca cada vez que se revisa:
 
 - **En el piso**: la competencia está más barata que tu piso (el margen mínimo sobre el costo), así que la regla no le puede ganar. Hay que ver si conviene bajar el margen, excluir a ese competidor o dejarlo así.
-- **Sin competencia (al techo)**: ninguna de las publicaciones seguidas está activa, así que la Clásica va al techo. Conviene buscar competencia nueva.
+- **Sin competencia (al techo)**: ninguna de las publicaciones seguidas está activa: si la Clásica está más abajo que el techo, sube al techo; si está más arriba, no se toca (el techo nunca baja el precio). Conviene buscar competencia nueva.
 - **Referencia rara**: la publicación que manda cuesta menos del 40 % de tu Clásica (suele ser otro producto, un pack o un precio de mentira) o más del triple del techo.
 - **Cambió quién manda**: la publicación de referencia es otra que en la revisión anterior (por ejemplo, porque la que mandaba se pausó).
 

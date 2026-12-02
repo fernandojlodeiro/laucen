@@ -79,7 +79,9 @@ export default async function ParaRevisar({ searchParams }: { searchParams: Prom
               const b = bases.get(f.variacion_id);
               const piso = pisoDe({ piso: f.piso, pisoMargen: f.piso_margen }, b);
               const techo = f.techo_margen != null && b ? Math.max(pisoPorMargen(b, f.techo_margen), piso ?? 0) : null;
-              const objetivo = f.ref_precio != null ? objetivoDe(f.ref_precio, f.como, f.como === "igual" ? 0 : f.diferencia) : techo;
+              // Sin competencia, el objetivo es el techo sólo si sube el precio: el techo nunca lo baja (Fer, 2/12).
+              const objetivo = f.ref_precio != null ? objetivoDe(f.ref_precio, f.como, f.como === "igual" ? 0 : f.diferencia)
+                : techo != null && f.clasica != null && techo > f.clasica ? techo : null;
               const bajoPiso = objetivo != null && piso != null && objetivo < piso;
               return (
                 <tr key={f.producto_id} className={TR}>

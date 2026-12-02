@@ -143,7 +143,7 @@ export async function revisarRegla(org: string, productoId: number, usuario: str
   }
   const textoRef = ref ? ref.texto : "sin competencia activa";
   const base = ref ? `Referencia: ${ref.texto}; objetivo ${fmt(objetivoDe(ref.precio, r.como, r.diferencia))}.`
-    : `Ninguna de las seguidas está activa con precio leído${r.techoMargen != null ? ": la Clásica va al techo" : ""}.`;
+    : `Ninguna de las seguidas está activa con precio leído${r.techoMargen != null ? ": la Clásica sube al techo si está más abajo (el techo nunca la baja)" : ""}.`;
   // ¿Cambió quién manda? (contra la referencia de la revisión anterior; la primera vez no cuenta).
   const antes = await una<{ referencia_id: number | null; avisos: string[]; avisos_ts: Date | null; avisos_vistos_ts: Date | null }>(
     "select referencia_id::int, avisos, avisos_ts, avisos_vistos_ts from seguimiento_regla where organizacion_id = $1 and producto_id = $2", [org, productoId]);

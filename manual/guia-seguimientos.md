@@ -63,7 +63,7 @@ Cuando las publicaciones que mandan están revisadas:
 3. **Contra quién**: **el más barato de los que sigo**, o una publicación puntual.
 4. **Cómo**: igualar, quedar X pesos abajo o X % abajo.
 5. **Piso**: el **margen mínimo sobre el costo** (de entrada, 15 %). La Clásica nunca baja del precio que, pagado lo de Mercado Libre, deja el costo en dólares al dólar del día más ese margen; se recalcula todos los días. Si preferís un precio fijo en pesos, borrá el margen y cargá el **piso fijo**.
-6. **También subir** (tildada de entrada): la Clásica sigue a la competencia también para arriba. **Techo sin competencia** (de entrada, 100 % sobre el costo, el doble del costo): adonde va la Clásica si no queda ninguna seguida activa.
+6. **También subir** (tildada de entrada): la Clásica sigue a la competencia también para arriba. **Techo sin competencia** (de entrada, 100 % sobre el costo, el doble del costo): adonde sube la Clásica si no queda ninguna seguida activa (si ya está más arriba, no se toca: el techo nunca baja el precio).
 7. Mientras editás, al lado se ve qué haría con cada Clásica. Apretá **Grabar**.
 
 Después, los productos que necesitan que alguien los mire (en el piso, sin competencia, con una referencia rara o que cambió quién manda) aparecen en [Para revisar](/catalogo/seguimientos/revisar).
