@@ -25,7 +25,7 @@ Para los productos que tienen stock y no están publicados en ninguna cuenta de 
 
 Cuatro pestañas. Las dos primeras tienen un buscador (si está vacío, busca por el título del producto; escribí otras palabras si no aparece) y muestran cuántos encontraron:
 
-- **Catálogo de Mercado Libre**: los productos del catálogo que pueden ser el mismo, con su foto, nombre (se abre en ML), modelo, **marca** y si se puede usar, **¿Es el mismo?**, el **precio que gana** hoy y cuántos **vendedores** tiene. Botón **Publicar en éste**.
+- **Catálogo de Mercado Libre**: los productos del catálogo que pueden ser el mismo, con su foto, nombre (se abre en ML), modelo, **marca** y si se puede usar, **¿Es el mismo?**, el **precio que gana** hoy (leído de la página del catálogo) y cuántos **vendedores** tiene (Mercado Libre dejó de informarlo: queda «—»). Botón **Publicar en éste**.
 - **Tus publicaciones**: tus publicaciones que pueden ser el mismo producto, con cuenta, estado, SKU, precio, vendidos y **¿Es el mismo?**. Botón **Copiar ésta**.
 
 - **Nueva desde Laucen**: el formulario de la publicación nueva, ya lleno:

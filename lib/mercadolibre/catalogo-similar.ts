@@ -75,6 +75,37 @@ export type ProductoCatalogo = {
   juicio: Juicio | null;
 };
 
+/** Quién gana cada producto de catálogo y a qué precio, leyendo su página con Apify (una sola corrida para todos).
+ *  Desde el 23/11/2026 Mercado Libre contesta 403 a GET /products/{id}/items y el producto trae buy_box_winner vacío
+ *  (bitácora «Mercado Libre cerró /products/{catálogo}/items»). La página del catálogo da sólo la oferta que gana:
+ *  la cantidad de vendedores ya no se sabe. Unos US$ 0,004 por catálogo. */
+async function ganadoresPorApify(ids: string[]): Promise<Map<string, { precio: number; item: string | null }>> {
+  const salida = new Map<string, { precio: number; item: string | null }>();
+  if (!ids.length) return salida;
+  const { ACTOR_ML, correrConEntrada } = await import("@/lib/apify");
+  const { aPubEncontrada } = await import("@/lib/seguimiento");
+  const urls = ids.slice(0, 30).map((id) => `https://www.mercadolibre.com.ar/p/${id}`);
+  const c = await correrConEntrada(ACTOR_ML, { mode: "product", country: "AR", productUrls: urls, maxItems: urls.length,
+    includeReviews: false, includeQuestions: false, includeVariations: false }, { max: urls.length, esperaSeg: 120, topeUsd: 0.3 }).catch(() => null);
+  for (const x of (c?.items ?? []) as Record<string, unknown>[]) {
+    const p = aPubEncontrada(x);
+    const cat = p?.catalogoId ?? (typeof x.catalogProductId === "string" ? x.catalogProductId : null);
+    if (p?.precio != null && cat && ids.includes(cat)) salida.set(cat, { precio: p.precio, item: p.itemId });
+  }
+  return salida;
+}
+
+/** Completa el precio que gana de los que ML no lo dio (con Apify). */
+async function completarGanadores<T extends { id: string; p: ProductoMl; ofertas: OfertaMl[] }>(lista: T[]): Promise<T[]> {
+  const faltan = lista.filter((x) => !x.ofertas.length && x.p.buy_box_winner?.price == null).map((x) => x.id);
+  const g = await ganadoresPorApify(faltan);
+  for (const x of lista) {
+    const w = g.get(x.id);
+    if (w) x.p.buy_box_winner = { ...(x.p.buy_box_winner ?? {}), price: w.precio, item_id: w.item ?? undefined };
+  }
+  return lista;
+}
+
 /** Lee de ML un producto de catálogo y sus ofertas (precio que gana y cuántos venden). */
 async function leerProducto(c: CuentaMl, id: string): Promise<{ p: ProductoMl; ofertas: OfertaMl[] } | null> {
   const [r, o] = await Promise.all([ml<ProductoMl>(c, "GET", `/products/${id}`), ml<{ results?: OfertaMl[] }>(c, "GET", `/products/${id}/items?limit=50`)]);
@@ -107,7 +138,7 @@ async function buscarSinCache(org: string, cuentaId: number, q: string, gtin: st
   await leer(ids.slice(0, 12));
   const hijos = salida.filter((x) => x.p.children_ids?.length).flatMap((x) => x.p.children_ids!.slice(0, 4)).filter((h) => !ids.includes(h));
   if (hijos.length) await leer(hijos.slice(0, 12));
-  return salida.filter((x) => !x.p.children_ids?.length && x.p.status !== "inactive");
+  return completarGanadores(salida.filter((x) => !x.p.children_ids?.length && x.p.status !== "inactive"));
 }
 
 /** Los productos del catálogo de ML que pueden ser el mismo que el de Laucen, con su marca
@@ -164,8 +195,9 @@ async function categoriaDe(c: CuentaMl, p: ProductoMl, ofertas: OfertaMl[]): Pro
 
 async function leerParaPublicar(org: string, catalogoId: string) {
   const c = await cuentaParaLeer(org);
-  const x = await leerProducto(c, catalogoId);
-  if (!x) throw new ErrorErp("Mercado Libre no encuentra ese producto de catálogo.");
+  const leido = await leerProducto(c, catalogoId);
+  if (!leido) throw new ErrorErp("Mercado Libre no encuentra ese producto de catálogo.");
+  const [x] = await completarGanadores([{ id: catalogoId, ...leido }]);
   if (x.p.children_ids?.length) throw new ErrorErp("Ese producto de catálogo tiene variantes: elegí una de ellas.");
   const propias = await marcasPropias(org);
   return { c, ...x, propias };
