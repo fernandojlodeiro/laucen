@@ -1,7 +1,7 @@
 // Catálogos que perdemos y el botón «Ganar» (Fer, 4/11).
-//   · Quién gana cada catálogo donde no gana ninguna publicación nuestra: la primera de la lista de ofertas del
-//     producto de catálogo (GET /products/{id}/items), con su vendedor (ml_catalogo_ganador). Si el vendedor no es
-//     una de nuestras cuentas, perdemos ese catálogo.
+//   · Quién gana cada catálogo donde no gana ninguna publicación nuestra: el ganador que da ML en el precio para ganar
+//     de nuestras publicaciones (antes, GET /products/{id}/items, que ML cerró el 23/11/2026), con su vendedor
+//     (ml_catalogo_ganador; 0 = otro vendedor). Si el vendedor no es una de nuestras cuentas, perdemos ese catálogo.
 //   · «Ganar» (el clic de Fer en la pantalla, sin lote): lee de ML el precio para ganar de esa publicación en el
 //     momento, la saca de las campañas en curso y le pone ese precio, por la cola. Queda anotada en ml_precio_ganar:
 //     el motor de precios no la toca mientras esté ahí (datos.ts, calcularCanal). «Soltar» la devuelve al motor.
@@ -15,15 +15,22 @@ import { precioCambiadoAMano } from "@/lib/precios-ml/preparar";
 import { enviarMail, plantilla, escapar } from "@/lib/correo/mailer";
 import { urlPanel } from "@/lib/tienda/dominios";
 
-/** Lee quién gana los catálogos donde no gana (ni comparte) ninguna nuestra, cada 6 h. Devuelve cuántos leyó. */
+/** Lee quién gana los catálogos donde no gana (ni comparte) ninguna nuestra, cada 6 h. Devuelve cuántos leyó.
+ *  Desde el 23/11/2026 Mercado Libre contesta 403 (PolicyAgent) a GET /products/{id}/items (bitácora: «Mercado Libre
+ *  cerró /products/{catálogo}/items»). El ganador sale ahora del precio para ganar de nuestras publicaciones de ese
+ *  catálogo (ml_price_to_win: ganador_item y ganador_precio, que ML sigue dando). Si la publicación que gana es nuestra,
+ *  el vendedor es esa cuenta; si no, ML ya no dice de quién es: queda 0 («otro vendedor»). */
 export async function leerGanadoresCatalogos(org: string | null, hastaMs: number, max = 60): Promise<number> {
-  const cats = await consulta<{ organizacion_id: string; catalogo_id: string; canal_id: number }>(`
+  const cats = await consulta<{ organizacion_id: string; catalogo_id: string; canal_id: number; ganador_item: string | null; ganador_precio: number | null }>(`
     with x as (
-      select m.organizacion_id, m.datos_externos -> 'ml' ->> 'catalog_product_id' cpid, m.canal_id, w.estado
+      select m.organizacion_id, m.datos_externos -> 'ml' ->> 'catalog_product_id' cpid, m.canal_id, w.estado, w.ganador_item, w.ganador_precio, w.leido_ts
         from meli_item m join ml_price_to_win w on w.canal_id = m.canal_id and w.item_id = m.item_id and w.error is null
        where ($1::text is null or m.organizacion_id = $1) and m.estado = 'active'
          and coalesce((m.datos_externos -> 'ml' ->> 'catalog_listing')::boolean, false))
-    select x.organizacion_id, x.cpid catalogo_id, min(x.canal_id)::int canal_id from x
+    select x.organizacion_id, x.cpid catalogo_id, min(x.canal_id)::int canal_id,
+           (array_agg(x.ganador_item order by x.leido_ts desc) filter (where x.ganador_item is not null))[1] ganador_item,
+           (array_agg(x.ganador_precio order by x.leido_ts desc) filter (where x.ganador_item is not null))[1]::float8 ganador_precio
+      from x
       left join ml_catalogo_ganador g on g.organizacion_id = x.organizacion_id and g.catalogo_id = x.cpid
      where x.cpid is not null
      group by x.organizacion_id, x.cpid, g.leido_ts
@@ -34,9 +41,11 @@ export async function leerGanadoresCatalogos(org: string | null, hastaMs: number
     if (Date.now() > hastaMs) break;
     const cuenta = await cuentaDelCanal(c.organizacion_id, c.canal_id);
     if (!cuenta) continue;
-    const r = await ml<{ results?: { item_id?: string; seller_id?: number; price?: number }[] }>(cuenta, "GET", `/products/${c.catalogo_id}/items?limit=1`);
-    if (r.status !== 200) continue;
-    const g = r.datos.results?.[0];
+    // ¿La que gana es nuestra? Entonces el vendedor es esa cuenta; si no, «otro vendedor» (0).
+    const propia = c.ganador_item ? await una<{ meli_user_id: number }>(`
+      select mc.meli_user_id::float8 meli_user_id from meli_item m join meli_cuenta mc on mc.canal_id = m.canal_id
+       where m.organizacion_id = $1 and m.item_id = $2 limit 1`, [c.organizacion_id, c.ganador_item]) : null;
+    const vendedor = !c.ganador_item ? null : propia ? propia.meli_user_id : 0;
     // El tipo del catálogo (una vez): en las páginas que arma ML (flex) la API no dice bien quién gana.
     const t = await una<{ tipo: string | null }>("select tipo from ml_catalogo_ganador where organizacion_id = $1 and catalogo_id = $2", [c.organizacion_id, c.catalogo_id]);
     let tipo = t?.tipo ?? null;
@@ -48,7 +57,7 @@ export async function leerGanadoresCatalogos(org: string | null, hastaMs: number
       insert into ml_catalogo_ganador (organizacion_id, catalogo_id, item_id, vendedor, precio, tipo, leido_ts) values ($1, $2, $3, $4, $5, $6, now())
       on conflict (organizacion_id, catalogo_id) do update set item_id = excluded.item_id, vendedor = excluded.vendedor, precio = excluded.precio,
         tipo = coalesce(excluded.tipo, ml_catalogo_ganador.tipo), leido_ts = now()`,
-      [c.organizacion_id, c.catalogo_id, g?.item_id ?? null, g?.seller_id ?? null, g?.price ?? null, tipo]);
+      [c.organizacion_id, c.catalogo_id, c.ganador_item, vendedor, c.ganador_precio, tipo]);
     n++;
   }
   return n;

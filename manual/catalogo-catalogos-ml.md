@@ -62,7 +62,7 @@ Desde acá no se cambia nada en Mercado Libre: los precios se cambian en [Precio
 
 ### Cuáles aparecen en «Perdemos»
 
-- Todos los catálogos donde tenés al menos una publicación de catálogo activa y no gana ni comparte el primer lugar ninguna tuya, y el primero de la lista de vendedores del catálogo no es ninguna de tus cuentas. Quién gana se lee de Mercado Libre cada 6 horas.
+- Todos los catálogos donde tenés al menos una publicación de catálogo activa y no gana ni comparte el primer lugar ninguna tuya, y la publicación que gana no es de ninguna de tus cuentas. Quién gana se lee de Mercado Libre cada 6 horas.
 - Si gana o comparte cualquiera de tus publicaciones (de cualquier cuenta), el catálogo no aparece.
 - **Una sola cuenta por producto**: de cada catálogo se muestran sólo las publicaciones de la primera cuenta, en el orden de las cuentas (la principal primero), que tenga alguna publicación que compite. Las de las otras cuentas no se muestran (salvo las ya fijadas con «Ganar», para poder soltarlas). Si ninguna compite, se muestran todas con el motivo.
 - Una publicación fijada con «Ganar» sigue apareciendo para poder soltarla.
@@ -87,7 +87,7 @@ Desde acá no se cambia nada en Mercado Libre: los precios se cambian en [Precio
 - **Pierde contra otro vendedor**: gana un vendedor que no es ninguna de tus cuentas. «Qué hacer» dice a cuánto hay que bajar.
 - **En revisión de ML**: Mercado Libre la está revisando y todavía no la pone a competir.
 - **Todavía no compite**: Mercado Libre todavía no la puso en el catálogo, o no hay precio para ganar leído.
-- Quién gana se lee de Mercado Libre cada 6 horas: el primero de la lista de vendedores del catálogo.
+- Quién gana se lee de Mercado Libre cada 6 horas: es la publicación que Mercado Libre informa como ganadora en el precio para ganar de tus publicaciones de ese catálogo, con su precio. Mercado Libre no informa de qué vendedor es cuando no es tuya.
 
 ### La campaña
 
