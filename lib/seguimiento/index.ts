@@ -653,8 +653,11 @@ async function grabarComunes(org: string, tanda: Seguida[], c: Awaited<ReturnTyp
   for (const s of tanda) {
     const e = porId.get(s.item_id);
     if (!e) {
-      await consulta("update seguimiento_pub set intento_ts = now(), error = $2 where id = $1",
-        [s.id, c.error ? `No se pudo leer (${c.error.slice(0, 100)}).` : "Mercado Libre no devolvió esta publicación (puede estar terminada)."]);
+      // Apify anduvo y ML no la devolvió: deja de contar (no figura) hasta que una lectura la vuelva a ver (Fer, 2/12: su
+      // precio viejo no puede mover la regla). Si la falla fue de Apify, queda como estaba y se reintenta.
+      await consulta(`update seguimiento_pub set intento_ts = now(), error = $2,
+                             estado = case when $3 and estado in ('activa', 'sin_dato') then 'no_figura' else estado end where id = $1`,
+        [s.id, c.error ? `No se pudo leer (${c.error.slice(0, 100)}).` : "Mercado Libre no devolvió esta publicación (puede estar terminada).", !c.error]);
       continue;
     }
     const p = e.p;

@@ -112,3 +112,18 @@ test("objetivo debajo del piso con la Clásica ya debajo: no sube sola (caso ET5
   // Con la Clásica arriba del piso, baja sola hasta el piso (nunca más abajo).
   assert.equal(decidirVariacion(piso + 50000, 438000, P, b).nuevo, piso);
 });
+
+// ── Sólo cuenta lo leído hace poco (Fer, 2/12) ──
+import { referenciaEntre, simular as sim2, vigente } from "@/lib/seguimiento/regla-calculo";
+
+test("una seguida sin leer o leída hace más de 3 días no cuenta, y sin otra la regla no toca el precio", () => {
+  const hoy = new Date(), viejo = new Date(Date.now() - 5 * 86_400_000);
+  const c = (id: number, precio: number, leidoTs: Date | null, estado = "activa") => ({ id, nombre: String(id), precio, estado, moneda: "ARS", excluido: false, internacional: false, confirmada: true, leidoTs });
+  assert.ok(vigente(hoy) && !vigente(viejo) && !vigente(null));
+  assert.equal(referenciaEntre([c(1, 3200, null, "sin_dato"), c(2, 4500, hoy)], { contra: "mas_barato", seguimientoId: null })?.id, 2);
+  assert.equal(referenciaEntre([c(1, 3200, viejo), c(2, 4500, hoy)], { contra: "mas_barato", seguimientoId: null })?.id, 2);
+  // Todas viejas: no va al techo, no cambia.
+  const s = sim2([{ sku: "A", ars: 9000, base: base(1) }], [c(1, 3200, viejo)], P);
+  assert.equal(s.filas[0].nuevo, null);
+  assert.match(s.filas[0].motivo, /no se leyeron/);
+});

@@ -18,7 +18,7 @@ import BuscarSeguimiento from "./BuscarSeguimiento";
 import { reglaDe } from "@/lib/seguimiento/regla";
 import ReglaPrecio from "./ReglaPrecio";
 import { basesPiso } from "@/lib/seguimiento/piso";
-import { textoMargen, type BasePiso } from "@/lib/seguimiento/regla-calculo";
+import { textoMargen, cuentaParaRegla, vigente, DIAS_VIGENCIA, type BasePiso, type Candidata } from "@/lib/seguimiento/regla-calculo";
 import CasillaAccion from "@/app/componentes/CasillaAccion";
 import { accionSeguir, accionSeguirPorNumero, accionDejarDeSeguir, accionLeerSeguimiento, accionCerrarCatalogo, accionExcluirDeRegla, accionConfirmarSeguida, accionConfirmarTodas, accionReanudarSeguida, accionDescartarEncontrada, accionProductoRevisado } from "@/app/catalogo/productos/acciones-seguimiento";
 import type { PubJuzgada } from "@/lib/seguimiento/comparables";
@@ -52,7 +52,14 @@ const ESTADOS: Record<string, { t: string; tono: "verde" | "amarillo" | "gris" |
   no_figura: { t: "No figura en el catálogo", tono: "amarillo" }, sin_dato: { t: "Sin leer todavía", tono: "gris" },
 };
 
-const enlaceMl = (p: { permalink: string | null; item_id?: string; itemId?: string }) => p.permalink ?? enlaceDe(p.item_id ?? p.itemId ?? "");
+// Una publicación de catálogo: el link a la publicación lleva a la página del catálogo con la que gana la compra
+// (otro MLA); con «pdp_filters=item_id:…» se abre el catálogo mostrando ESA publicación (Fer, 2/12).
+const enlaceMl = (p: { permalink: string | null; item_id?: string; itemId?: string; catalogo_id?: string | null; catalogoId?: string | null }) => {
+  const item = p.item_id ?? p.itemId ?? "", cat = p.catalogo_id ?? p.catalogoId ?? null;
+  return cat && /^MLA\d+$/.test(item) && cat !== item ? `https://www.mercadolibre.com.ar/p/${cat}?pdp_filters=item_id:${item}` : p.permalink ?? enlaceDe(item);
+};
+const aCandidata = (x: { id: number; vendedor: string | null; item_id: string; precio: number | null; estado: string | null; moneda: string | null; excluido: boolean; internacional: boolean | null; confirmada: boolean; leido_ts: Date | null }): Candidata =>
+  ({ id: x.id, nombre: x.vendedor ?? x.item_id, precio: x.precio, estado: x.estado, moneda: x.moneda, excluido: x.excluido, internacional: x.internacional, confirmada: x.confirmada, leidoTs: x.leido_ts ?? null });
 
 function Precio({ precio, original, moneda, base }: { precio: number | null; original: number | null; moneda: string | null; base?: BasePiso | null }) {
   if (precio == null) return <span className="text-[#5C6B76]">—</span>;
@@ -129,8 +136,17 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
   const base = vp ? (await basesPiso(s.org.id, [vp.id]).catch(() => new Map<number, BasePiso | null>())).get(vp.id) ?? null : null;
   // La referencia de la regla de precio (si está prendida): la elegida o la más barata de las activas con precio. Si la
   // elegida deja de estar activa, la que sigue (Fer, 14/10), igual que en lib/seguimiento/regla.ts.
-  const sirven = seguidas.filter((x) => x.estado === "activa" && x.precio != null && (x.moneda ?? "ARS") === "ARS" && !x.excluido && !x.internacional && x.confirmada)
-    .sort((a, b) => a.precio! - b.precio!);
+  const sirven = seguidas.filter((x) => cuentaParaRegla(aCandidata(x))).sort((a, b) => a.precio! - b.precio!);
+  // Por qué una seguida activa no cuenta para la regla (Fer, 2/12: que se vea en la fila).
+  const noCuenta = (x: Seguida): string | null => {
+    if (x.excluido) return null; // ya lo dice «Fuera de la regla»
+    if (x.estado === "sin_dato" || x.leido_ts == null) return "No cuenta para la regla: todavía no se pudo leer";
+    if (x.estado !== "activa") return null;
+    if (!vigente(x.leido_ts)) return `No cuenta para la regla: no se leyó en los últimos ${DIAS_VIGENCIA} días`;
+    if (!x.confirmada) return "No cuenta para la regla hasta tildar «Revisada»";
+    if (x.internacional) return "No cuenta para la regla: internacional";
+    return null;
+  };
   const referenciaId = !regla || regla.modo === "apagada" ? null
     : (regla.contra === "una" && sirven.find((x) => x.id === regla.seguimientoId)?.id) || (sirven[0]?.id ?? null);
   // La que manda (la referencia de la regla o, apagada, la más barata que cuenta) y la elegida por una persona: si otra que
@@ -216,6 +232,7 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
                   <td className={TD}>
                     <Estado texto={ESTADOS[x.estado ?? "sin_dato"]?.t ?? x.estado ?? "—"} tono={ESTADOS[x.estado ?? "sin_dato"]?.tono ?? "gris"} />
                     <LecturaPausada x={x} conf={conf} productoId={p.id} />
+                    {noCuenta(x) && <span className="block mt-0.5 text-[10px] font-semibold text-[#C03420] max-w-40">{noCuenta(x)}</span>}
                   </td>
                   <td className={`${TD} whitespace-nowrap`}>{hace(x.leido_ts)}{x.error && <span className="block text-[10px] text-[#C03420] max-w-48 whitespace-normal">{x.error}</span>}</td>
                   <td className={TD}>

@@ -5,7 +5,7 @@
 // producto («Aplicar»), y de la lista de precios lo lleva el esquema de precios a Mercado Libre.
 
 import { consulta } from "@/lib/erp/base";
-import { decidirVariacion, pisoDe, type ComoRegla } from "@/lib/seguimiento/regla-calculo";
+import { decidirVariacion, pisoDe, sqlVigente, type ComoRegla } from "@/lib/seguimiento/regla-calculo";
 import { basesPiso } from "@/lib/seguimiento/piso";
 
 export type FilaPrecioSeguimiento = {
@@ -36,7 +36,7 @@ export async function preciosSeguimiento(org: string): Promise<FilaPrecioSeguimi
       left join lateral (
         select s.precio, s.vendedor, s.item_id, s.permalink, s.leido_ts, s.estado from seguimiento_pub s
          where s.organizacion_id = $1 and s.producto_id = p.id
-           and s.estado = 'activa' and s.precio is not null and coalesce(s.moneda, 'ARS') = 'ARS' and not s.excluido and not coalesce(s.internacional, false) and s.confirmada
+           and s.estado = 'activa' and s.precio is not null and coalesce(s.moneda, 'ARS') = 'ARS' and not s.excluido and not coalesce(s.internacional, false) and s.confirmada and ${sqlVigente("s")}
          -- La elegida si sigue activa; si no, la más barata (como la regla).
          order by (r.contra = 'una' and s.id = r.seguimiento_id) desc, s.precio limit 1) ref on true
      where r.organizacion_id = $1 and r.modo <> 'apagada'

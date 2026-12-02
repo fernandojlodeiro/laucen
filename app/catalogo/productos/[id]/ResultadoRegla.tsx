@@ -14,7 +14,7 @@ const M = ({ t }: { t: string }) => (t ? <span className="text-[0.75em] font-nor
 
 export default function ResultadoRegla({ s, prendida, titulo }: { s: Simulacion; prendida: boolean; titulo?: string }) {
   if (!s.referencia && !(prendida && s.filas.some((f) => f.nuevo != null))) {
-    return <div className="text-sm text-[#5C6B76]">{titulo && <b className="block text-xs mb-1">{titulo}</b>}Sin referencia: ninguna seguida activa con precio leído (sin las excluidas ni las internacionales).</div>;
+    return <div className="text-sm text-[#5C6B76]">{titulo && <b className="block text-xs mb-1">{titulo}</b>}{s.filas[0]?.motivo.includes("no se leyeron") ? `Sin referencia: ${s.filas[0].motivo}.` : "Sin referencia: ninguna seguida activa con precio leído en los últimos días (sin las excluidas ni las internacionales)."}</div>;
   }
   const varias = s.filas.length > 1;
   // Para la referencia y el objetivo, el costo de la variación principal.

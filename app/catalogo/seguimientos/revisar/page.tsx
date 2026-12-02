@@ -22,10 +22,10 @@ export const dynamic = "force-dynamic";
 const pesos = (n: number | null) => (n == null ? "—" : `$ ${formatearNumero(Math.round(n), "pesos")}`);
 /** El % de ganancia sobre el costo debajo de cada precio (Fer, 2/12). */
 const M = ({ t }: { t: string }) => (t ? <span className="block text-right text-[10px] text-[#5C6B76] whitespace-nowrap">{t.trim()}</span> : null);
-const TONO: Record<Aviso | "cambio", "rojo" | "amarillo" | "azul" | "gris"> = { piso: "rojo", sin_competencia: "amarillo", rara: "amarillo", cambio: "azul" };
+const TONO: Record<Aviso | "cambio" | "sin_lectura", "rojo" | "amarillo" | "azul" | "gris"> = { piso: "rojo", sin_competencia: "amarillo", rara: "amarillo", cambio: "azul", sin_lectura: "gris" };
 
 type Fila = {
-  producto_id: number; variacion_id: number; sku: string; titulo: string; fotos: string[] | null; modo: string; avisos: (Aviso | "cambio")[];
+  producto_id: number; variacion_id: number; sku: string; titulo: string; fotos: string[] | null; modo: string; avisos: (Aviso | "cambio" | "sin_lectura")[];
   avisos_ts: Date | null; resultado: string | null; clasica: number | null; piso: number | null; piso_margen: number | null; techo_margen: number | null;
   como: ComoRegla; diferencia: number;
   ref_vendedor: string | null; ref_precio: number | null; ref_permalink: string | null; ref_item: string | null;
@@ -51,8 +51,8 @@ export default async function ParaRevisar({ searchParams }: { searchParams: Prom
      order by r.avisos_ts desc nulls last, va.sku`, [s.org.id]);
   // Piso y techo de hoy (costo en dólares al dólar del día), como los calcula la regla.
   const bases = await basesPiso(s.org.id, filas.map((f) => f.variacion_id));
-  const tipos = Object.keys(AVISOS) as (Aviso | "cambio")[];
-  const ver = tipos.includes(sp.ver as Aviso) ? (sp.ver as Aviso | "cambio") : null;
+  const tipos = Object.keys(AVISOS) as (Aviso | "cambio" | "sin_lectura")[];
+  const ver = tipos.includes(sp.ver as Aviso) ? (sp.ver as Aviso | "cambio" | "sin_lectura") : null;
   const muestra = ver ? filas.filter((f) => f.avisos.includes(ver)) : filas;
 
   return (

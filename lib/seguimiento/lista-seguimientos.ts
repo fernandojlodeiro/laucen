@@ -8,6 +8,7 @@ import { sqlEstadoMercado, type EstadoMercado } from "@/lib/seguimiento/estado-m
 import { SQL_DISPONIBLE } from "@/lib/catalogo-alertas";
 import { SQL_ES_NOTEBOOK, SQL_CON_ML_ACTIVA } from "@/lib/seguimiento/a-la-venta";
 import { sqlRevision } from "@/lib/seguimiento/revision";
+import { sqlVigente } from "@/lib/seguimiento/regla-calculo";
 
 export type FilaSeguimientos = {
   producto_id: number; sku: string; titulo: string; fotos: string[] | null; estado: EstadoMercado; clasica: number | null;
@@ -64,7 +65,7 @@ export async function listaSeguimientos(org: string, o: { soloConSeguimiento: bo
                             and not sg.excluido and not coalesce(sg.internacional, false) order by sg.precio limit 1) b on true
       left join lateral (select sg.precio, sg.vendedor from seguimiento_pub sg
                           where sg.producto_id = p.id and sg.estado = 'activa' and sg.precio is not null and coalesce(sg.moneda, 'ARS') = 'ARS'
-                            and not sg.excluido and not coalesce(sg.internacional, false) and sg.confirmada order by sg.precio limit 1) m on true
+                            and not sg.excluido and not coalesce(sg.internacional, false) and sg.confirmada and ${sqlVigente("sg")} order by sg.precio limit 1) m on true
       left join lateral (select sg.precio, sg.vendedor, sg.elegida_por from seguimiento_pub sg
                           where sg.producto_id = p.id and sg.elegida and sg.estado = 'activa' and sg.precio is not null and coalesce(sg.moneda, 'ARS') = 'ARS'
                             and not sg.excluido and not coalesce(sg.internacional, false) and sg.confirmada order by sg.precio limit 1) e on true

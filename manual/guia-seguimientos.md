@@ -72,7 +72,7 @@ Lo que la regla deja esperando en «Proponer» se ve, de todos los productos jun
 
 ## Criterios y reglas
 
-- **La referencia** es la más barata de las seguidas que están **activas**, **revisadas**, con precio leído, en pesos, sin las **excluidas** ni las **internacionales**. Si la elegida deja de estar activa, la regla sigue sola contra la más barata que quede.
+- **La referencia** es la más barata de las seguidas que están **activas**, **revisadas**, **leídas bien en los últimos 3 días**, en pesos, sin las **excluidas** ni las **internacionales**. Una que todavía no se pudo leer, que Mercado Libre no devolvió (pasa a «no figura») o que no se lee hace más de 3 días **no cuenta**, y la fila lo dice en rojo («No cuenta para la regla: …»). Si las activas que hay no se leyeron hace poco, la regla no toca el precio (tampoco va al techo) y el producto aparece en Para revisar como «Sin lecturas recientes». Si la elegida deja de estar activa, la regla sigue sola contra la más barata que quede.
 - El cuadro grande de la regla dice, con la regla apagada, cuántos pesos (y qué porcentaje) está tu Clásica más arriba o más abajo que la referencia; «igual que la referencia» sólo si es el mismo precio.
 - Las que siguió sola la búsqueda de precio de mercado llevan **🤖 Automática · sin revisar** y no cuentan hasta tildar **Revisada**. Las importadas de otro sistema o agregadas a mano ya vienen revisadas, pero conviene mirarlas igual antes de prender la regla.
 - Las publicaciones terminadas se dejan de seguir solas.

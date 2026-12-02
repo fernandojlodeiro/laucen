@@ -33,7 +33,24 @@ export function decidir(actual: number, objetivo: number, piso: number, techo: n
 }
 
 /** Una publicación seguida, para elegir la referencia. */
-export type Candidata = { id: number; nombre: string; precio: number | null; estado: string | null; moneda: string | null; excluido: boolean; internacional: boolean | null; confirmada?: boolean };
+export type Candidata = { id: number; nombre: string; precio: number | null; estado: string | null; moneda: string | null; excluido: boolean; internacional: boolean | null; confirmada?: boolean;
+  /** La última lectura buena: sólo cuenta si es de los últimos DIAS_VIGENCIA días (sin el dato, no se mira). */
+  leidoTs?: Date | string | null };
+
+/** Una seguida cuenta para la regla sólo si se leyó bien en los últimos 3 días (Fer, 2/12: un precio viejo o que ML no
+ *  devolvió no puede mover el precio). Las que importan se leen todos los días. */
+export const DIAS_VIGENCIA = 3;
+export const vigente = (leidoTs: Date | string | null | undefined, ahora = Date.now()) =>
+  leidoTs != null && ahora - new Date(leidoTs).getTime() < DIAS_VIGENCIA * 86_400_000;
+/** La misma condición en SQL (alias de seguimiento_pub). */
+export const sqlVigente = (a: string) => `${a}.leido_ts > now() - interval '${DIAS_VIGENCIA} days'`;
+
+/** ¿Cuenta para la regla? Activa, con precio en pesos, revisada, sin excluir ni internacional y leída hace poco. Pura. */
+export const cuentaParaRegla = (x: Candidata) => x.estado === "activa" && x.precio != null && (x.moneda ?? "ARS") === "ARS" && !x.excluido && !x.internacional
+  && x.confirmada !== false && (x.leidoTs === undefined || vigente(x.leidoTs));
+/** Activa y revisada pero sin lectura reciente: no cuenta, y mientras sea así la regla no toca el precio. Pura. */
+export const sinLecturaReciente = (x: Candidata) => x.estado === "activa" && !x.excluido && !x.internacional && x.confirmada !== false
+  && x.leidoTs !== undefined && !vigente(x.leidoTs);
 export type Parametros = { contra: "mas_barato" | "una"; seguimientoId: number | null; como: ComoRegla; diferencia: number; piso: number | null; subir: boolean; techo: number | null;
   /** Piso por margen (Fer, 1/12): el % mínimo de ganancia sobre el costo. Con esto, el piso de cada variación se calcula con su costo
    *  en dólares al dólar del día (y lo que cobra Mercado Libre) y `piso` no se usa. */
@@ -100,8 +117,7 @@ export function pisoPorMargen(b: BasePiso, margenPct: number): number {
 /** La referencia: la elegida o la más barata de las activas con precio en pesos, revisadas, sin excluidas ni
  *  internacionales; si la elegida no sirve, la más barata (igual que lib/seguimiento/regla.ts). Pura. */
 export function referenciaEntre(c: Candidata[], p: Pick<Parametros, "contra" | "seguimientoId">): Candidata | null {
-  const validas = c.filter((x) => x.estado === "activa" && x.precio != null && (x.moneda ?? "ARS") === "ARS" && !x.excluido && !x.internacional && x.confirmada !== false)
-    .sort((a, b) => a.precio! - b.precio!);
+  const validas = c.filter(cuentaParaRegla).sort((a, b) => a.precio! - b.precio!);
   return (p.contra === "una" ? validas.find((x) => x.id === p.seguimientoId) : undefined) ?? validas[0] ?? null;
 }
 
@@ -113,8 +129,8 @@ export type Simulacion = {
 /** Lo que pide mirar una persona (pantalla «Para revisar»): la competencia está más barata que el piso, no queda
  *  competencia activa (la Clásica va al techo) o la referencia tiene un precio raro. */
 export type Aviso = "piso" | "sin_competencia" | "rara";
-export const AVISOS: Record<Aviso | "cambio", string> = {
-  piso: "En el piso", sin_competencia: "Sin competencia (al techo)", rara: "Referencia rara", cambio: "Cambió quién manda",
+export const AVISOS: Record<Aviso | "cambio" | "sin_lectura", string> = {
+  piso: "En el piso", sin_competencia: "Sin competencia (al techo)", rara: "Referencia rara", cambio: "Cambió quién manda", sin_lectura: "Sin lecturas recientes",
 };
 
 export type Decision = { nuevo: number | null; motivo: string; piso: number | null; techo: number | null; objetivo: number | null; avisos: Aviso[] };
@@ -151,8 +167,11 @@ export function decidirVariacion(actual: number, referencia: number | null, p: P
 /** Qué haría la regla con cada Clásica, con estos parámetros. Pura. */
 export function simular(clasicas: { sku: string; ars: number | null; base?: BasePiso | null }[], candidatas: Candidata[], p: Parametros): Simulacion {
   const ref = referenciaEntre(candidatas, p);
+  // Sin referencia porque las activas no se leyeron hace poco: no se toca (no va al techo con datos viejos).
+  const viejas = !ref && candidatas.some(sinLecturaReciente);
   const filas = clasicas.map((c) => {
     if (c.ars == null) return { sku: c.sku, actual: null, nuevo: null, motivo: "sin precio en la lista", base: c.base ?? null };
+    if (viejas) return { sku: c.sku, actual: c.ars, nuevo: null, motivo: `las seguidas activas no se leyeron en los últimos ${DIAS_VIGENCIA} días: no se cambia`, base: c.base ?? null };
     const d = decidirVariacion(c.ars, ref?.precio ?? null, p, c.base);
     return { sku: c.sku, actual: c.ars, nuevo: d.nuevo, motivo: d.motivo, base: c.base ?? null };
   });

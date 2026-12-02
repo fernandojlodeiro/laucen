@@ -15,7 +15,7 @@ import { guardarPrecio, precioDe } from "@/lib/precios";
 import { canalesMl } from "@/lib/precios-ml/datos";
 import { formatear } from "@/lib/moneda";
 
-import { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, decidirVariacion, textoMargen, type ModoRegla, type ComoRegla, type BasePiso, type Aviso } from "@/lib/seguimiento/regla-calculo";
+import { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, decidirVariacion, textoMargen, sqlVigente, DIAS_VIGENCIA, type ModoRegla, type ComoRegla, type BasePiso, type Aviso } from "@/lib/seguimiento/regla-calculo";
 import { basesPiso } from "@/lib/seguimiento/piso";
 export { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, type ModoRegla, type ComoRegla };
 /** El techo con que arranca una regla nueva (Fer, 1/12): sin competencia, el doble del costo. */
@@ -83,6 +83,8 @@ async function referenciaDe(org: string, productoId: number, r: Regla): Promise<
        and not excluido and not coalesce(internacional, false)
        -- Las que siguió sola la búsqueda de mercado cuentan recién cuando una persona las confirma (Fer, 13/10).
        and confirmada
+       -- Y sólo con una lectura buena reciente (Fer, 2/12): un precio viejo o que ML no devolvió no mueve el precio.
+       and ${sqlVigente("seguimiento_pub")}
      order by id = $3 desc nulls last, precio limit 1`, [org, productoId, elegida]);
   if (!f) return null;
   const texto = `${f.vendedor ?? f.item_id} a ${formatear(f.precio, "ARS")}`;
@@ -103,6 +105,20 @@ export async function revisarRegla(org: string, productoId: number, usuario: str
   const r = await reglaDe(org, productoId);
   if (r.modo === "apagada") return "La regla está apagada.";
   const ref = await referenciaDe(org, productoId, r);
+  if (!ref) {
+    // Sin referencia porque las activas no se leyeron hace poco: no se toca el precio (no va al techo con datos viejos).
+    const viejas = await una<{ n: number }>(`select count(*)::int n from seguimiento_pub where organizacion_id = $1 and producto_id = $2 and estado = 'activa'
+      and not excluido and not coalesce(internacional, false) and confirmada and not ${sqlVigente("seguimiento_pub")}`, [org, productoId]);
+    if (viejas?.n) {
+      await reemplazarPropuestas(org, productoId);
+      const t = `No se cambió nada: ${viejas.n === 1 ? "la seguida activa no se leyó" : `las ${viejas.n} seguidas activas no se leyeron`} en los últimos ${DIAS_VIGENCIA} días (o Mercado Libre no las devolvió). Tocá «Leer ahora».`;
+      const antes = await una<{ avisos: string[] }>("select avisos from seguimiento_regla where organizacion_id = $1 and producto_id = $2", [org, productoId]);
+      const igual = JSON.stringify(antes?.avisos ?? []) === JSON.stringify(["sin_lectura"]);
+      await consulta(`update seguimiento_regla set revisada_ts = now(), resultado = $3, avisos = '{sin_lectura}', avisos_ts = case when $4 then avisos_ts else now() end
+                       where organizacion_id = $1 and producto_id = $2`, [org, productoId, t, igual]);
+      return t;
+    }
+  }
   const lista = await listaClasica(org);
   const variaciones = await consulta<{ id: number; sku: string }>(
     "select id::int, sku from variacion where organizacion_id = $1 and producto_id = $2 and estado <> 'archivada' order by id", [org, productoId]);
