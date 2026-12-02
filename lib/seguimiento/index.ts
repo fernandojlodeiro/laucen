@@ -640,6 +640,63 @@ async function leerComunes(org: string, seguidas: Seguida[]): Promise<{ leidas: 
   return { leidas, sinPresupuesto };
 }
 
+/** Las seguidas de catálogo leídas por la página del catálogo (Fer, 2/12). Desde el 23/11 ML no deja leer la lista de
+ *  ofertas por la API, y la página del catálogo (y el link de cada publicación, que redirige ahí o a OTRO catálogo) sólo
+ *  muestra la oferta que gana: leída por su link, una publicación que no gana traía el precio y el stock de la ganadora
+ *  con su número (SKU00707, MLA2104389731). Ahora: una lectura por catálogo; la seguida que gana queda activa con su
+ *  precio; las demás, «sin dato» (no cuentan para la regla); si nadie vende (sin stock y sin precio), todas pausadas. */
+async function leerPaginasCatalogo(org: string, seguidas: Seguida[]): Promise<{ leidas: number; sinPresupuesto: number }> {
+  const cats = [...new Set(seguidas.map((s) => s.catalogo_id!))];
+  let leidas = 0, sinPresupuesto = 0;
+  for (let i = 0; i < cats.length; i += TANDA_APIFY * EN_PARALELO) {
+    const grupo = cats.slice(i, i + TANDA_APIFY * EN_PARALELO);
+    const queda = await quedaParaGastar(org);
+    if (queda < Math.max(0.05, grupo.length * 0.01)) { sinPresupuesto += seguidas.filter((s) => grupo.includes(s.catalogo_id!)).length; continue; }
+    const tandas: string[][] = [];
+    for (let j = 0; j < grupo.length; j += TANDA_APIFY) tandas.push(grupo.slice(j, j + TANDA_APIFY));
+    const corridas = await Promise.all(tandas.map((t) => correrConEntrada(ACTOR_ML, { mode: "product", country: "AR", productUrls: t.map((c) => `https://www.mercadolibre.com.ar/p/${c}`),
+      maxItems: t.length, includeReviews: false, includeQuestions: false, includeVariations: false }, { max: t.length, esperaSeg: ESPERA_SEG, topeUsd: Math.min(queda, Math.max(0.2, t.length * 0.02)) })));
+    for (const [k, c] of corridas.entries()) {
+      await consulta("insert into seguimiento_corrida (organizacion_id, tipo, run_id, costo_usd, publicaciones, error) values ($1, 'lectura', $2, $3, $4, $5)",
+        [org, c.runId ?? null, costoDe("lectura", c.costoUsd, c.items.length), c.items.length, c.error ?? null]);
+      const porCat = new Map<string, { p: PubEncontrada | null; x: Record<string, unknown> }>();
+      for (const x of c.items as Record<string, unknown>[]) {
+        const url = String(x.url ?? "");
+        const cat = url.match(/\/p\/(MLA\d+)/)?.[1] ?? (typeof x.catalogProductId === "string" ? x.catalogProductId : null);
+        if (cat) porCat.set(cat, { p: aPubEncontrada(x), x });
+      }
+      for (const cat of tandas[k]) {
+        const e = porCat.get(cat);
+        for (const s of seguidas.filter((y) => y.catalogo_id === cat)) {
+          if (!e) {
+            await consulta("update seguimiento_pub set intento_ts = now(), error = $2 where id = $1",
+              [s.id, c.error ? `No se pudo leer (${c.error.slice(0, 100)}).` : `No se pudo leer la página del catálogo ${cat}.`]);
+            continue;
+          }
+          const gana = e.p?.itemId === s.item_id && e.p?.precio != null;
+          const nadie = e.p?.precio == null && /outofstock/i.test(String(e.x.availability ?? ""));
+          if (gana) {
+            await consulta(`update seguimiento_pub set precio = $2, precio_original = $3, estado = coalesce($4, 'activa'), vendedor = coalesce(vendedor, $5),
+                                   disponible = $6, vendidos = coalesce($7, vendidos), leido_ts = now(), intento_ts = now(), error = null where id = $1`,
+              [s.id, e.p!.precio, e.p!.precioOriginal, e.p!.estado, e.p!.vendedor, ...stockDeApify(e.x)]);
+            await anotarLectura(org, s.id, "apify", e.p!, e.x);
+            leidas++;
+          } else if (nadie) {
+            await consulta("update seguimiento_pub set estado = 'pausada', leido_ts = now(), intento_ts = now(), error = null where id = $1", [s.id]);
+            await anotarLectura(org, s.id, "apify", { estado: "pausada" }, e.x);
+            leidas++;
+          } else {
+            // Compite pero no gana: ML no deja ver su precio. No cuenta para la regla (estado sin dato).
+            await consulta(`update seguimiento_pub set estado = 'sin_dato', intento_ts = now(),
+                                   error = 'No gana el catálogo: Mercado Libre ya no deja ver su precio (sólo el de la que gana).' where id = $1`, [s.id]);
+          }
+        }
+      }
+    }
+  }
+  return { leidas, sinPresupuesto };
+}
+
 /** Graba lo que trajo una corrida de Apify para su tanda. Devuelve cuántas leyó. */
 async function grabarComunes(org: string, tanda: Seguida[], c: Awaited<ReturnType<typeof correrConEntrada>>): Promise<number> {
   let leidas = 0;
@@ -661,6 +718,14 @@ async function grabarComunes(org: string, tanda: Seguida[], c: Awaited<ReturnTyp
       continue;
     }
     const p = e.p;
+    // Si el link llevó a la página de un catálogo, lo que trae es la oferta que gana, no ésta (Fer, 2/12): no se toma; queda
+    // marcada de catálogo y la próxima vuelta se lee por la página del catálogo (leerPaginasCatalogo).
+    const catPagina = String((e.x as { url?: unknown }).url ?? "").match(/\/p\/(MLA\d+)/)?.[1] ?? null;
+    if (catPagina) {
+      await consulta(`update seguimiento_pub set catalogo_id = coalesce(catalogo_id, $2), estado = case when estado = 'activa' then 'sin_dato' else estado end,
+                             intento_ts = now(), error = 'Es de catálogo: se lee por la página del catálogo en la próxima vuelta.' where id = $1`, [s.id, catPagina]);
+      continue;
+    }
     await consulta(`update seguimiento_pub set titulo = coalesce($2, titulo), foto = coalesce($3, foto), vendedor = coalesce($4, vendedor),
                            tienda_oficial = coalesce($5, tienda_oficial), precio = coalesce($6, precio), precio_original = $7, moneda = coalesce($8, moneda),
                            -- Sin estado informado, queda el que tenía: tener precio no quiere decir que esté activa (Fer, 1/12).
@@ -752,8 +817,12 @@ export async function leerSeguidas(org: string, o: { productoId?: number; todas?
   const deCatalogo = cuenta ? seguidas.filter((s) => s.catalogo_id) : [];
   const lc = deCatalogo.length ? await leerCatalogo(org, cuenta, deCatalogo) : { leidas: 0, sinPermiso: [] as Seguida[] };
   let catalogo = lc.leidas;
-  const comunes = [...seguidas.filter((s) => !deCatalogo.includes(s) && !mlau.includes(s)), ...lc.sinPermiso];
-  const { leidas, sinPresupuesto } = await leerComunes(org, comunes);
+  // Las de catálogo que la API no deja leer: por la página del catálogo con Apify (una por catálogo; sólo se ve la que gana).
+  const pc = lc.sinPermiso.length ? await leerPaginasCatalogo(org, lc.sinPermiso) : { leidas: 0, sinPresupuesto: 0 };
+  catalogo += pc.leidas;
+  const comunes = seguidas.filter((s) => !deCatalogo.includes(s) && !mlau.includes(s));
+  const r0 = await leerComunes(org, comunes);
+  const leidas = r0.leidas, sinPresupuesto = r0.sinPresupuesto + pc.sinPresupuesto;
   if (cuenta) {
     // Si Apify dijo que compite en un catálogo, se completa por la API (gratis): vendedor, tipo y el título del catálogo.
     const ahoraCatalogo = await consulta<Seguida>(`select id::int, item_id, catalogo_id, permalink, producto_id::int, vendedor_id::float8 vendedor_id

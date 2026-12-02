@@ -140,7 +140,7 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
   // Por qué una seguida activa no cuenta para la regla (Fer, 2/12: que se vea en la fila).
   const noCuenta = (x: Seguida): string | null => {
     if (x.excluido) return null; // ya lo dice «Fuera de la regla»
-    if (x.estado === "sin_dato" || x.leido_ts == null) return "No cuenta para la regla: todavía no se pudo leer";
+    if (x.estado === "sin_dato" || x.leido_ts == null) return `No cuenta para la regla: ${x.error ? x.error.replace(/\.$/, "").toLowerCase() : "todavía no se pudo leer"}`;
     if (x.estado !== "activa") return null;
     if (!vigente(x.leido_ts)) return `No cuenta para la regla: no se leyó en los últimos ${DIAS_VIGENCIA} días`;
     if (!x.confirmada) return "No cuenta para la regla hasta tildar «Revisada»";
