@@ -15,7 +15,7 @@ import { guardarPrecio, precioDe } from "@/lib/precios";
 import { canalesMl } from "@/lib/precios-ml/datos";
 import { formatear } from "@/lib/moneda";
 
-import { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, decidirVariacion, type ModoRegla, type ComoRegla, type BasePiso, type Aviso } from "@/lib/seguimiento/regla-calculo";
+import { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, decidirVariacion, textoMargen, type ModoRegla, type ComoRegla, type BasePiso, type Aviso } from "@/lib/seguimiento/regla-calculo";
 import { basesPiso } from "@/lib/seguimiento/piso";
 export { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, type ModoRegla, type ComoRegla };
 /** El techo con que arranca una regla nueva (Fer, 1/12): sin competencia, el doble del costo. */
@@ -161,6 +161,42 @@ export async function revisarRegla(org: string, productoId: number, usuario: str
   return anotar(r.modo === "automatico"
     ? `${base} Se cambió la Clásica: ${detalle}.`
     : `${base} Propuesto cambiar la Clásica: ${detalle}. Espera «Aplicar».`);
+}
+
+/** «Llevar al objetivo» (Fer, 2/12): una persona acepta el precio que pide la regla aunque quede debajo del piso (eso la
+ *  regla sola no lo hace). Sin competencia activa, el objetivo es el techo. Cambia la lista Clásicas de cada variación,
+ *  lo anota en lo que hizo la regla y da el aviso por visto. Devuelve lo que pasó, con la advertencia si quedó debajo del piso. */
+export async function llevarAlObjetivo(org: string, productoId: number, usuario: string | null): Promise<string> {
+  const r = await reglaDe(org, productoId);
+  if (r.modo === "apagada") throw new ErrorErp("La regla de este producto está apagada.");
+  const ref = await referenciaDe(org, productoId, r);
+  const lista = await listaClasica(org);
+  const variaciones = await consulta<{ id: number; sku: string }>(
+    "select id::int, sku from variacion where organizacion_id = $1 and producto_id = $2 and estado <> 'archivada' order by id", [org, productoId]);
+  const bases = await basesPiso(org, variaciones.map((v) => v.id));
+  const hechos: string[] = [], avisos: string[] = [];
+  await enTransaccion(async (c) => {
+    for (const v of variaciones) {
+      const p = await precioDe(org, v.id, lista, undefined, c);
+      if (!p) continue;
+      const b = bases.get(v.id);
+      const d = decidirVariacion(p.lista.ars, ref?.precio ?? null, r, b);
+      const nuevo = d.objetivo;
+      if (nuevo == null || nuevo === p.lista.ars) continue;
+      const usd = p.monedaOrigen === "USD" && p.lista.ars > 0 ? p.lista.usd * nuevo / p.lista.ars : null;
+      await guardarPrecio(org, { listaId: lista, variacionId: v.id, importe: usd ?? nuevo, moneda: usd != null ? "USD" : "ARS", usuarioId: usuario,
+        origen: "seguimiento", motivo: `Llevado al ${ref ? "objetivo" : "techo"} a mano: ${ref ? `referencia ${ref.texto}` : "sin competencia activa"}` }, c);
+      await c.query(`insert into seguimiento_ajuste (organizacion_id, producto_id, variacion_id, lista_id, antes_ars, nuevo_ars, referencia, modo, estado, resuelto_ts, usuario_id)
+                     values ($1, $2, $3, $4, $5, $6, $7, 'propuesta', 'aplicado', now(), $8)`,
+        [org, productoId, v.id, lista, p.lista.ars, nuevo, `${ref ? ref.texto : "Sin competencia activa: al techo"} · a mano`, usuario]);
+      hechos.push(`${v.sku} de ${fmt(p.lista.ars)} a ${fmt(nuevo)}${textoMargen(b, nuevo)}`);
+      if (d.piso != null && nuevo < d.piso) avisos.push(`${v.sku}: queda debajo del piso (${fmt(d.piso)}${textoMargen(b, d.piso)})`);
+    }
+  });
+  await consulta("update seguimiento_ajuste set estado = 'reemplazado', resuelto_ts = now() where organizacion_id = $1 and producto_id = $2 and estado = 'propuesto'", [org, productoId]);
+  await marcarAvisosVistos(org, [productoId], usuario);
+  if (!hechos.length) return "La Clásica ya estaba en el objetivo: no se cambió nada.";
+  return `Clásica cambiada: ${hechos.join("; ")}.${avisos.length ? ` Ojo: ${avisos.join("; ")}.` : ""} Desde la lista, el esquema de precios lo lleva a Mercado Libre.`;
 }
 
 /** «Revisado» de la pantalla «Para revisar»: una persona miró los avisos de la regla de este producto. */

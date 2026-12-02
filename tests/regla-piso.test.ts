@@ -101,3 +101,14 @@ test("margen sobre el costo: el piso del 15 % da 15 % (o apenas más, por redond
   assert.equal(textoMargen(null, 1000), "");
   assert.match(textoMargen(b, ppm(b, 15)), /^ \(15,\d % s\/costo\)$/);
 });
+
+test("objetivo debajo del piso con la Clásica ya debajo: no sube sola (caso ET5, 2/12)", () => {
+  const b = base(245);
+  const piso = ppm(b, 15);
+  const d = decidirVariacion(428999, 438000, P, b);
+  assert.ok(piso > 438000);
+  assert.equal(d.nuevo, null);
+  assert.ok(d.avisos.includes("piso"));
+  // Con la Clásica arriba del piso, baja sola hasta el piso (nunca más abajo).
+  assert.equal(decidirVariacion(piso + 50000, 438000, P, b).nuevo, piso);
+});

@@ -277,6 +277,7 @@ Se configura con el **lápiz** del título de la caja (en edición quedan **Grab
 Criterios:
 
 - **Baja** si tu Clásica está por encima del objetivo; si el objetivo queda por debajo del piso, baja hasta el piso.
+- **Objetivo debajo del piso**: la regla nunca lleva sola la Clásica debajo del piso. Si la Clásica ya está en el piso o más abajo y el objetivo queda debajo del piso, no la mueve (ni para arriba ni para abajo) y avisa en [Para revisar](/catalogo/seguimientos/revisar). En la caja de la regla aparece un recuadro rojo «El objetivo queda debajo del piso» con el botón **Llevar a $ …**: pregunta antes, avisando que queda debajo del piso, y lleva la Clásica al objetivo (desde la lista va a Mercado Libre).
 - **Sube sólo con «También subir»**, si tu Clásica está por debajo del objetivo; si el objetivo queda por encima del techo, sube hasta el techo. Sin esa caja, si ya estás más barato no hace nada.
 - Compara contra las seguidas **activas**, **revisadas** y con precio leído (las pausadas o que no figuran en el catálogo no cuentan: si la que era la referencia se pausa, pasa sola a la siguiente más barata), sin las **excluidas** ni las **internacionales**. El precio de la referencia es el que paga el comprador.
 - El objetivo se redondea a pesos enteros, hacia abajo. Si el producto tiene varias variaciones, se revisa cada una con su propia Clásica.

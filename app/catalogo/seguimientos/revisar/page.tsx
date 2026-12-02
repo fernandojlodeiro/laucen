@@ -9,12 +9,13 @@ import FotosProducto from "@/app/componentes/FotosProducto";
 import TituloCorto from "@/app/componentes/TituloCorto";
 import Pestanas from "@/app/componentes/Pestanas";
 import { entrarErp, Pantalla, Avisos, Estado, CAJA_TABLA, TABLA, THEAD, TH, THN, TR, TD, TDN } from "@/app/componentes/erp";
-import { SUAVE } from "@/app/botones";
+import { PRIMARIO, SUAVE } from "@/app/botones";
 import { basesPiso } from "@/lib/seguimiento/piso";
-import { AVISOS, pisoDe, pisoPorMargen, textoMargen, type Aviso } from "@/lib/seguimiento/regla-calculo";
+import { AVISOS, objetivoDe, pisoDe, pisoPorMargen, textoMargen, type Aviso, type ComoRegla } from "@/lib/seguimiento/regla-calculo";
+import { BotonTarea } from "@/app/componentes/TareasFondo";
 import { formatearNumero } from "@/lib/numeros";
 import { fechaHora } from "@/app/ventas/formato";
-import { accionAvisoRevisado } from "./acciones";
+import { accionAvisoRevisado, accionLlevarObjetivo } from "./acciones";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,7 @@ const TONO: Record<Aviso | "cambio", "rojo" | "amarillo" | "azul" | "gris"> = { 
 type Fila = {
   producto_id: number; variacion_id: number; sku: string; titulo: string; fotos: string[] | null; modo: string; avisos: (Aviso | "cambio")[];
   avisos_ts: Date | null; resultado: string | null; clasica: number | null; piso: number | null; piso_margen: number | null; techo_margen: number | null;
+  como: ComoRegla; diferencia: number;
   ref_vendedor: string | null; ref_precio: number | null; ref_permalink: string | null; ref_item: string | null;
 };
 
@@ -38,7 +40,7 @@ export default async function ParaRevisar({ searchParams }: { searchParams: Prom
     select r.producto_id::int, va.id::int variacion_id, va.sku, p.titulo, r.modo, r.avisos, r.avisos_ts, r.resultado,
            (select array_agg(pf.url order by pf.orden, pf.id) from producto_foto pf where pf.producto_id = p.id) fotos,
            (select pd.lista_ars from lista, precio_de($1, va.id, lista.id) pd)::float8 clasica,
-           r.piso::float8 piso, r.piso_margen_pct::float8 piso_margen, r.techo_margen_pct::float8 techo_margen,
+           r.piso::float8 piso, r.piso_margen_pct::float8 piso_margen, r.como, r.diferencia::float8 diferencia, r.techo_margen_pct::float8 techo_margen,
            sp.vendedor ref_vendedor, sp.precio::float8 ref_precio, sp.permalink ref_permalink, sp.item_id ref_item
       from seguimiento_regla r
       join producto p on p.id = r.producto_id
@@ -67,14 +69,18 @@ export default async function ParaRevisar({ searchParams }: { searchParams: Prom
             <tr><th className={TH}>Producto</th><th className={TH}>Qué pasa</th><th className={THN} title="La Clásica de hoy">Clásica</th>
               <th className={THN} title="La regla nunca baja de acá (margen mínimo sobre el costo, al dólar de hoy)">Piso</th>
               <th className={THN} title="Adonde va la Clásica si no queda competencia activa">Techo</th>
-              <th className={TH} title="La publicación que manda hoy">Referencia</th><th className={THN}>Desde</th><th /></tr>
+              <th className={TH} title="La publicación que manda hoy">Referencia</th>
+              <th className={THN} title="Adonde la lleva la regla: 1 % (o lo que diga la regla) abajo de la referencia; sin competencia, el techo">Objetivo</th>
+              <th className={THN}>Desde</th><th /></tr>
           </thead>
           <tbody>
-            {muestra.length === 0 && <tr><td colSpan={8} className={`${TD} text-[#5C6B76]`}>No hay nada para revisar.</td></tr>}
+            {muestra.length === 0 && <tr><td colSpan={9} className={`${TD} text-[#5C6B76]`}>No hay nada para revisar.</td></tr>}
             {muestra.map((f) => {
               const b = bases.get(f.variacion_id);
               const piso = pisoDe({ piso: f.piso, pisoMargen: f.piso_margen }, b);
               const techo = f.techo_margen != null && b ? Math.max(pisoPorMargen(b, f.techo_margen), piso ?? 0) : null;
+              const objetivo = f.ref_precio != null ? objetivoDe(f.ref_precio, f.como, f.como === "igual" ? 0 : f.diferencia) : techo;
+              const bajoPiso = objetivo != null && piso != null && objetivo < piso;
               return (
                 <tr key={f.producto_id} className={TR}>
                   <td className={`${TD} max-w-80`}>
@@ -99,13 +105,22 @@ export default async function ParaRevisar({ searchParams }: { searchParams: Prom
                       <span className="block text-right tabular-nums">{pesos(f.ref_precio)}</span><M t={textoMargen(b, f.ref_precio)} />
                     </>}
                   </td>
+                  <td className={`${TDN} ${bajoPiso ? "text-[#C03420] font-semibold" : ""}`}>{pesos(objetivo)}<M t={textoMargen(b, objetivo)} />
+                    {bajoPiso && <span className="block text-[10px]">debajo del piso</span>}</td>
                   <td className={`${TDN} whitespace-nowrap text-[11px]`}>{f.avisos_ts ? fechaHora(f.avisos_ts) : "—"}</td>
                   <td className={`${TD} text-right`}>
+                    <span className="inline-flex flex-col items-end gap-1">
+                    {objetivo != null && f.clasica != null && objetivo !== f.clasica && (
+                      <BotonTarea accion={accionLlevarObjetivo} tipo={`seguimiento-objetivo-${f.producto_id}`} clase={PRIMARIO} campos={{ producto_id: String(f.producto_id) }}
+                        texto={`Llevar a ${pesos(objetivo)}`}
+                        pregunta={`¿Cambiar la Clásica de ${pesos(f.clasica)} a ${pesos(objetivo)}${textoMargen(b, objetivo)}?${bajoPiso ? ` Ojo: queda debajo del piso (${pesos(piso)}${textoMargen(b, piso)}).` : ""} Va a Mercado Libre.`} />
+                    )}
                     <form action={accionAvisoRevisado}>
                       <input type="hidden" name="producto_id" value={f.producto_id} />
                       {ver && <input type="hidden" name="ver" value={ver} />}
                       <button className={SUAVE} title="Ya lo miré: sale de la lista hasta que cambie algo">✓ Revisado</button>
                     </form>
+                    </span>
                   </td>
                 </tr>
               );

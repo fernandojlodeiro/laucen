@@ -133,12 +133,18 @@ export function decidirVariacion(actual: number, referencia: number | null, p: P
       piso, techo, objetivo: techo, avisos: ["sin_competencia"] };
   }
   const objetivo = objetivoDe(referencia, p.como, p.como === "igual" ? 0 : p.diferencia);
-  const tope = !p.subir ? null : p.techoMargen != null ? Number.POSITIVE_INFINITY : techoDe(p.techo, piso);
-  const d = decidir(actual, objetivo, piso, tope);
   const avisos: Aviso[] = [];
   if (objetivo < piso) avisos.push("piso");
   // Rara: menos del 40 % de la Clásica de hoy (otro producto, un pack, un precio de mentira) o más del triple del techo.
   if (referencia < actual * 0.4 || (techo != null && referencia > techo * 3)) avisos.push("rara");
+  // Con el objetivo debajo del piso y la Clásica ya en el piso o más abajo, la regla no la mueve sola (Fer, 2/12: la ET5
+  // subió sola de $ 428.999 a $ 433.620 con el piso en $ 548.373). Llevarla al objetivo igual es un clic de una persona
+  // («Llevar al objetivo», con el aviso de que queda debajo del piso).
+  if (objetivo < piso && actual <= piso) {
+    return { nuevo: null, motivo: actual === objetivo ? "ya está en el objetivo (debajo del piso)" : "el objetivo queda debajo del piso: no se cambia solo", piso, techo, objetivo, avisos };
+  }
+  const tope = !p.subir ? null : p.techoMargen != null ? Number.POSITIVE_INFINITY : techoDe(p.techo, piso);
+  const d = decidir(actual, objetivo, piso, tope);
   return { ...d, piso, techo, objetivo, avisos };
 }
 

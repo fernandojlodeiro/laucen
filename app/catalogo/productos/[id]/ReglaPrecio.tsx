@@ -11,6 +11,8 @@ import { PRIMARIO, SUAVE } from "@/app/botones";
 import { simular, pisoDe, pisoPorMargen, textoMargen, type Candidata } from "@/lib/seguimiento/regla-calculo";
 import { textoPiso, TECHO_MARGEN_GENERAL } from "@/lib/seguimiento/regla";
 import ResultadoRegla from "./ResultadoRegla";
+import { BotonTarea } from "@/app/componentes/TareasFondo";
+import { accionLlevarObjetivo } from "@/app/catalogo/seguimientos/revisar/acciones";
 import VistaPreviaRegla from "./VistaPreviaRegla";
 import { accionGuardarRegla, accionRevisarRegla, accionAplicarPropuesta, accionDescartarPropuesta } from "@/app/catalogo/productos/acciones-seguimiento";
 
@@ -142,6 +144,19 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
       <div className="mt-3 grid gap-1 text-xs">
         {r.revisadaTs && <div className="text-[#5C6B76]">Última revisión, {fecha(r.revisadaTs)}: {r.resultado}</div>}
       </div>
+
+      {/* El objetivo queda debajo del piso: la regla no lo hace sola; una persona puede llevarlo igual, avisada (Fer, 2/12). */}
+      {prendida && !editando && hoy.objetivo != null && pisoHoy != null && hoy.objetivo < pisoHoy && v.clasicas[0]?.ars != null && v.clasicas[0].ars !== hoy.objetivo && (
+        <div className="mt-3 rounded-lg border border-[#F2B8A8] bg-[#FDEDE8] p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <b>El objetivo queda debajo del piso:</b> {pesos(hoy.objetivo)}{textoMargen(base0, hoy.objetivo)} contra un piso de {pesos(pisoHoy)}{textoMargen(base0, pisoHoy)}.
+            La regla no lo cambia sola; si querés seguir a la competencia igual, llevalo vos.
+          </span>
+          <BotonTarea accion={accionLlevarObjetivo} tipo={`seguimiento-objetivo-${productoId}`} clase={PRIMARIO} campos={{ producto_id: String(productoId) }}
+            texto={`Llevar a ${pesos(hoy.objetivo)}`}
+            pregunta={`¿Cambiar la Clásica a ${pesos(hoy.objetivo)}${textoMargen(base0, hoy.objetivo)}? Ojo: queda debajo del piso (${pesos(pisoHoy)}). Va a Mercado Libre.`} />
+        </div>
+      )}
 
       {v.propuestas > 0 && (
         <div className="mt-3 rounded-lg border border-[#F2D27A] bg-[#FFF8E5] p-3 text-xs flex flex-wrap items-center justify-between gap-2">
