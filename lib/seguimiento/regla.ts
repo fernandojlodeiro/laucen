@@ -40,9 +40,10 @@ export async function reglaDe(org: string, productoId: number): Promise<Regla> {
 }
 
 export async function guardarRegla(org: string, productoId: number, r: Omit<Regla, "revisadaTs" | "resultado">): Promise<void> {
-  if (r.pisoMargen != null && !(r.pisoMargen >= 0 && r.pisoMargen < 1000)) throw new ErrorErp("El margen mínimo va de 0 % a 999 % sobre el costo.");
+  if (r.pisoMargen != null && !(r.pisoMargen >= 0 && r.pisoMargen < 100000)) throw new ErrorErp("El margen mínimo va de 0 % a 99.999 % sobre el costo.");
   if (r.modo !== "apagada" && r.pisoMargen == null && !(r.piso && r.piso > 0)) throw new ErrorErp("Para prenderla, cargá el piso: el margen mínimo sobre el costo o el precio más bajo al que puede llegar la Clásica.");
-  if (r.techoMargen != null && !(r.techoMargen >= 0 && r.techoMargen < 1000)) throw new ErrorErp("El techo va de 0 % a 999 % sobre el costo.");
+  // Sin tope práctico (Fer, 2/12: hay productos que se venden a más de 10 veces el costo).
+  if (r.techoMargen != null && !(r.techoMargen >= 0 && r.techoMargen < 100000)) throw new ErrorErp("El techo va de 0 % a 99.999 % sobre el costo.");
   if (r.techoMargen != null && r.pisoMargen != null && r.techoMargen < r.pisoMargen) throw new ErrorErp("El techo (sin competencia) tiene que ser mayor que el margen mínimo del piso.");
   if (r.contra === "una" && !r.seguimientoId) throw new ErrorErp("Elegí contra qué publicación se compara.");
   if (r.como === "pct" && r.diferencia >= 100) throw new ErrorErp("El porcentaje tiene que ser menor a 100.");

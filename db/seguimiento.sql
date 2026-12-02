@@ -112,6 +112,11 @@ alter table seguimiento_regla add column if not exists techo numeric(16, 2) chec
 alter table seguimiento_regla add column if not exists piso_margen_pct numeric(6, 2) check (piso_margen_pct >= 0 and piso_margen_pct < 1000);
 -- Techo sin competencia (Fer, 1/12): % sobre el costo al que va la Clásica cuando no queda ninguna seguida activa.
 alter table seguimiento_regla add column if not exists techo_margen_pct numeric(6, 2) check (techo_margen_pct >= 0 and techo_margen_pct < 1000);
+-- Sin el tope de 999 % (Fer, 2/12): hasta 99.999 % en piso y techo.
+alter table seguimiento_regla alter column piso_margen_pct type numeric(8, 2), alter column techo_margen_pct type numeric(8, 2);
+alter table seguimiento_regla drop constraint if exists seguimiento_regla_piso_margen_pct_check, drop constraint if exists seguimiento_regla_techo_margen_pct_check;
+alter table seguimiento_regla drop constraint if exists seguimiento_regla_margenes_check;
+alter table seguimiento_regla add constraint seguimiento_regla_margenes_check check (piso_margen_pct between 0 and 99999.99 and techo_margen_pct between 0 and 99999.99);
 -- Pantalla «Para revisar» (Fer, 1/12): la referencia de la última revisión y los avisos (piso, sin_competencia, rara,
 -- cambio); avisos_ts = cuándo cambiaron, avisos_vistos_ts = cuándo una persona apretó «Revisado».
 alter table seguimiento_regla add column if not exists referencia_id bigint;
