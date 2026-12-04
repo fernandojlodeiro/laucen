@@ -42,7 +42,11 @@ export async function POST(req: Request) {
       const tot = { catalogo: 0, comunes: 0, sinPresupuesto: 0 };
       let hechas = 0;
       while (hechas < ids.length && Date.now() < fin) {
-        const r = await leerSeguidas(b.org, { ids: ids.slice(hechas, hechas + 20), todas: true });
+        // Varias cadenas pueden correr a la vez sobre la misma lista: se salta lo que otra ya intentó en los últimos 30 minutos.
+        const tanda = ids.slice(hechas, hechas + 20);
+        const frescas = new Set((await pool.query<{ id: number }>("select id::int from seguimiento_pub where id = any($1::bigint[]) and intento_ts > now() - interval '30 minutes'", [tanda])).rows.map((x) => x.id));
+        const leer = tanda.filter((x) => !frescas.has(x));
+        const r = leer.length ? await leerSeguidas(b.org, { ids: leer, todas: true }) : { catalogo: 0, comunes: 0, sinPresupuesto: 0 };
         tot.catalogo += r.catalogo; tot.comunes += r.comunes; tot.sinPresupuesto += r.sinPresupuesto;
         hechas += 20;
       }
