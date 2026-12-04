@@ -5,6 +5,7 @@ import Link from "next/link";
 import { consulta } from "@/lib/erp/base";
 import FotosProducto from "@/app/componentes/FotosProducto";
 import { BotonTarea } from "@/app/componentes/TareasFondo";
+import Pestanas from "@/app/componentes/Pestanas";
 import { entrarErp, Pantalla, Avisos, CAJA_TABLA, TABLA, THEAD, TH, THN, TR, TD, TDN } from "@/app/componentes/erp";
 import { PRIMARIO, SUAVE } from "@/app/botones";
 import { basesPiso } from "@/lib/seguimiento/piso";
@@ -20,16 +21,23 @@ const pesos = (n: number) => `$ ${formatearNumero(Math.round(n), "pesos")}`;
 
 type Fila = { producto_id: number; sku_base: string; titulo: string; fotos: string[] | null; sku: string; antes: number; nuevo: number; referencia: string | null; ts: Date; piso: number | null; piso_margen: number | null; variacion_id: number };
 
-export default async function Propuestas({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+export default async function Propuestas({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; ver?: string }> }) {
   const s = await entrarErp("productos_ver");
   const sp = await searchParams;
+  // De dónde sale la propuesta (Fer, 4/12): la regla de precio, o una planilla de precios cargada aparte.
+  const ver = sp.ver === "regla" || sp.ver === "planilla" ? sp.ver : null;
+  const cuentas = await consulta<{ planilla: boolean; n: number }>(`
+    select a.referencia like 'Planilla%' planilla, count(distinct a.producto_id)::int n from seguimiento_ajuste a
+     where a.organizacion_id = $1 and a.estado = 'propuesto' group by 1`, [s.org.id]);
+  const cuenta = (pl: boolean) => cuentas.find((c) => c.planilla === pl)?.n ?? 0;
   const filas = await consulta<Fila>(`
     select a.producto_id::int, p.sku_base, p.titulo, (select array_agg(pf.url order by pf.orden, pf.id) from producto_foto pf where pf.producto_id = p.id) fotos,
            v.sku, a.antes_ars::float8 antes, a.nuevo_ars::float8 nuevo, a.referencia, a.ts, r.piso::float8 piso, r.piso_margen_pct::float8 piso_margen, v.id::int variacion_id
       from seguimiento_ajuste a join producto p on p.id = a.producto_id join variacion v on v.id = a.variacion_id
       left join seguimiento_regla r on r.organizacion_id = a.organizacion_id and r.producto_id = a.producto_id
      where a.organizacion_id = $1 and a.estado = 'propuesto'
-     order by abs(a.nuevo_ars - a.antes_ars) / nullif(a.antes_ars, 0) desc, p.sku_base, v.sku`, [s.org.id]);
+       and ($2::text is null or coalesce(a.referencia like 'Planilla%', false) = ($2 = 'planilla'))
+     order by abs(a.nuevo_ars - a.antes_ars) / nullif(a.antes_ars, 0) desc, p.sku_base, v.sku`, [s.org.id, ver]);
   // Con piso por margen, el de hoy (costo al dólar del día), como lo calcula la regla.
   const bases = await basesPiso(s.org.id, filas.filter((f) => f.piso_margen != null).map((f) => f.variacion_id));
   for (const f of filas) if (f.piso_margen != null) f.piso = pisoDe({ piso: f.piso, pisoMargen: f.piso_margen }, bases.get(f.variacion_id));
@@ -38,13 +46,20 @@ export default async function Propuestas({ searchParams }: { searchParams: Promi
 
   return (
     <Pantalla titulo={`Propuestas pendientes (${productos})`} camino={[{ texto: "Propuestas pendientes" }]}
-      subtitulo="Lo que la regla de precio (en «Proponer el cambio y esperar mi clic») dejó esperando: el cambio de la Clásica de cada producto. Aplicar cambia la lista Clásicas; desde ahí, el esquema de precios lo lleva a las cuentas y planes."
+      subtitulo="Lo que quedó esperando un clic: el cambio de la Clásica de cada producto que propuso la regla de precio (en «Proponer el cambio y esperar mi clic») o que sale de una planilla de precios. Aplicar cambia la lista Clásicas; desde ahí, el esquema de precios lo lleva a las cuentas y planes."
       acciones={productos > 0 ? <>
-        <BotonTarea accion={accionAplicarTodas} tipo="seguimiento-propuestas" clase={PRIMARIO} texto={`Aplicar todas (${productos})`}
-          pregunta={`¿Cambiar la Clásica de los ${productos} productos?`} />
-        <BotonTarea accion={accionDescartarTodas} tipo="seguimiento-propuestas" clase={SUAVE} texto="Descartar todas" pregunta="¿Descartar todas las propuestas?" />
+        <BotonTarea accion={accionAplicarTodas} tipo="seguimiento-propuestas" clase={PRIMARIO} campos={ver ? { ver } : {}}
+          texto={`Aplicar ${ver ? "estas" : "todas"} (${productos})`}
+          pregunta={`¿Cambiar la Clásica de los ${productos} productos? Va a Mercado Libre.`} />
+        <BotonTarea accion={accionDescartarTodas} tipo="seguimiento-propuestas" clase={SUAVE} campos={ver ? { ver } : {}}
+          texto={`Descartar ${ver ? "estas" : "todas"}`} pregunta={`¿Descartar las ${productos} propuestas?`} />
       </> : null}>
       <Avisos sp={sp} />
+      <Pestanas items={[
+        { href: "/catalogo/seguimientos/propuestas", texto: "Todas", cuenta: cuenta(true) + cuenta(false), activa: !ver },
+        { href: "/catalogo/seguimientos/propuestas?ver=regla", texto: "De la regla", cuenta: cuenta(false), activa: ver === "regla" },
+        { href: "/catalogo/seguimientos/propuestas?ver=planilla", texto: "De una planilla", cuenta: cuenta(true), activa: ver === "planilla" },
+      ]} />
       <div className={CAJA_TABLA}>
         <table className={TABLA}>
           <thead className={THEAD}>
