@@ -691,10 +691,41 @@ async function leerPaginasCatalogo(org: string, seguidas: Seguida[]): Promise<{ 
                                    error = 'No gana el catálogo: Mercado Libre ya no deja ver su precio (sólo el de la que gana).' where id = $1`, [s.id]);
           }
         }
+        if (e) leidas += await seguirGanador(org, cat, e, seguidas.filter((y) => y.catalogo_id === cat));
       }
     }
   }
   return { leidas, sinPresupuesto };
+}
+
+/** El que gana un catálogo y no es ninguna de las seguidas del producto se sigue solo (Fer, 4/12): sin él la regla no
+ *  tiene contra quién compararse, porque ML sólo muestra el precio del ganador. Nace revisado si el producto ya tenía una
+ *  revisada en ese catálogo (el catálogo ya se dio por comparable); si no, sin revisar, como las de la búsqueda. No se
+ *  agrega si es nuestro o si alguien lo descartó en ese producto. Devuelve cuántas agregó. */
+async function seguirGanador(org: string, cat: string, e: { p: PubEncontrada | null; x: Record<string, unknown> }, delCatalogo: Seguida[]): Promise<number> {
+  const p = e.p;
+  if (!p?.itemId || p.precio == null || delCatalogo.some((s) => s.item_id === p.itemId)) return 0;
+  const { apodos } = await nuestras(org);
+  const propia = (p.vendedor && apodos.has(p.vendedor.toUpperCase().trim()))
+    || !!(await una("select 1 from meli_item where organizacion_id = $1 and (item_id = $2 or datos_externos #>> '{ml,user_product_id}' = $2) limit 1", [org, p.itemId]));
+  if (propia) return 0;
+  let n = 0;
+  for (const productoId of new Set(delCatalogo.map((s) => s.producto_id))) {
+    if ((await descartadas(org, productoId)).has(p.itemId)) continue;
+    const r = await una<{ id: number }>(`
+      insert into seguimiento_pub (organizacion_id, producto_id, item_id, catalogo_id, titulo, foto, permalink, vendedor, tienda_oficial,
+                                   precio, precio_original, moneda, estado, tipo_publicacion, cuotas, envio_gratis, origen, origen_detalle,
+                                   leido_ts, intento_ts, vendedor_id, confirmada, confirmada_ts, confirmada_por, disponible, vendidos)
+      select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce($13, 'activa'), $14, $15, $16, 'auto', 'Gana el catálogo ' || $4,
+             now(), now(), $17, r.revisado, case when r.revisado then now() end, case when r.revisado then 'Laucen (el catálogo ya estaba revisado)' end, $18, $19
+        from (select coalesce(bool_or(confirmada), false) revisado from seguimiento_pub
+               where organizacion_id = $1 and producto_id = $2 and catalogo_id = $4) r
+      on conflict (organizacion_id, producto_id, item_id) do nothing returning id::int`,
+      [org, productoId, p.itemId, cat, p.titulo, p.foto, p.permalink, p.vendedor, p.tiendaOficial, p.precio, p.precioOriginal, p.moneda,
+        p.estado, p.tipoPublicacion, p.cuotas, p.envioGratis, p.vendedorId ?? null, ...stockDeApify(e.x)]);
+    if (r) { await anotarLectura(org, r.id, "apify", p, e.x); n++; }
+  }
+  return n;
 }
 
 /** Graba lo que trajo una corrida de Apify para su tanda. Devuelve cuántas leyó. */
