@@ -52,6 +52,16 @@ export async function POST(req: Request) {
       }
       return Response.json({ ...tot, hechas: Math.min(hechas, ids.length), quedan: resto.length });
     }
+    // {accion: "recibir", org, recepcion}: recibe todas las cajas pendientes de una recepción de orden de compra (Fer, 4/12: C009).
+    if (b.accion === "recibir" && b.org) {
+      const { recibirCaja } = await import("@/lib/deposito/recepcion");
+      const recId = Number((b as { recepcion?: number }).recepcion);
+      const r = await pool.query<{ id: number; usuario_id: string }>(`select k.id::int, r.usuario_id from recepcion r join orden_compra_caja k on k.orden_id = r.orden_compra_id
+        where r.id = $1 and r.organizacion_id = $2 and k.recibida_ts is null order by k.numero`, [recId, b.org]);
+      const hechas = [];
+      for (const k of r.rows) hechas.push(await recibirCaja(b.org, recId, k.id, {}, k.usuario_id));
+      return Response.json({ hechas });
+    }
     // {accion: "reglas", org, aplicar}: reglas por defecto para todos los productos (Fer, 4/12; lib/seguimiento/regla.ts).
     if (b.accion === "reglas" && b.org) {
       const { reglasPorDefecto } = await import("@/lib/seguimiento/regla");
