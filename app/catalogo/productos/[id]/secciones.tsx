@@ -16,6 +16,7 @@ import { VERDE, SUAVE, PRIMARIO } from "@/app/botones";
 import { TachoConfirmar } from "@/app/radar/Cliente";
 import CampoNumero from "@/app/componentes/CampoNumero";
 import { costoDeProducto, resolver, calcular, PCT_CREDITO } from "@/lib/costo-importacion";
+import { configVia } from "@/lib/compras/via";
 import { CamposCosto, CajaCostoGeneral } from "../../costo-piezas";
 import {
   Lapiz, Estado, Dato, ValorVista, url, editandoFicha, CAJA_TABLA, TABLA, THEAD, TH, THN, TR, TD, TDN, CAMPO, ETIQUETA, CAJA,
@@ -419,6 +420,17 @@ export async function SeccionCosto({ s, p, sp, seccion, editando }: Props) {
   const x = (n: number) => formatearNumero(n, "decimal");
   const editandoGeneral = !editando && editandoFicha(sp, "general");
   const sinFlete = resuelto.flete_pct.valor == null;
+  // Por avión todo viene por courier (Fer, 13/10): costo = FOB × (1 + % courier) + kilos × flete por kilo (lib/compras/via.ts),
+  // no el modelo con despacho y flete % del FOB (Fer, 4/12: SKU03561 mostraba US$ 6,87 en vez de 7,31).
+  const porCourier = resuelto.via.valor === "courier" || resuelto.via.valor === "avion";
+  const cfgVia = porCourier ? await configVia(s.org.id) : null;
+  const pesoKg = p.peso_g != null && p.peso_g > 0 ? p.peso_g / 1000 : null;
+  const costoReal = (usd: number | null, ars: number | null) => usd == null && ars == null ? <span className="text-[#5C6B76]">—</span> : (
+    <span className="inline-flex flex-col items-end leading-tight">
+      {usd != null && <b>{formatear(usd, "USD")}</b>}
+      {ars != null && <span className={usd != null ? "text-[10px] text-[#5C6B76]" : ""}>{formatear(ars, "ARS")}</span>}
+    </span>
+  );
 
   const datos = (
     <>
@@ -449,6 +461,47 @@ export async function SeccionCosto({ s, p, sp, seccion, editando }: Props) {
         </form>
       ) : <div className={CAJA}>{datos}</div>}
 
+      {porCourier && cfgVia ? (
+      <section>
+        <h2 className="text-sm font-bold mb-1">Costo estimado por courier</h2>
+        <p className="text-xs text-[#5C6B76] mb-2">
+          Por avión viene por courier: costo = FOB × (1 + {formatearNumero(cfgVia.courierPct, "pct")} %) + peso × US$ {formatearNumero(cfgVia.aereoUsdKg, "decimal")} por kilo.
+          El % del courier va sólo sobre el FOB. El costo real (último y promedio) sale de las compras por courier y de las facturas.
+        </p>
+        {!pesoKg && <p className="text-[11px] text-[#8a6100] mb-2">Falta el peso del producto (en Datos): sin peso, el costo estimado no incluye el flete.</p>}
+        <div className={CAJA_TABLA}>
+          <table className={TABLA}>
+            <thead className={THEAD}>
+              <tr>
+                <th className={TH}>Variación</th><th className={THN}>FOB</th><th className={THN}>{`Courier ${formatearNumero(cfgVia.courierPct, "pct")} %`}</th>
+                <th className={THN} title="Peso × flete por kilo">Flete</th><th className={THN}>Costo estimado</th>
+                <th className={THN}>Último costo real</th><th className={THN}>Costo promedio</th>
+              </tr>
+            </thead>
+            <tbody>
+              {variaciones.map((v) => {
+                const k = kits.get(v.id);
+                const fob = esKit(v) ? k?.total ?? null : v.costo_fob;
+                const moneda: Moneda = esKit(v) ? k?.moneda ?? "USD" : v.costo_moneda;
+                const courier = fob == null ? null : fob * cfgVia.courierPct / 100;
+                const flete = pesoKg == null ? null : pesoKg * cfgVia.aereoUsdKg;
+                return (
+                  <tr key={v.id} className={TR}>
+                    <td className={TD}><span className="font-mono">{v.sku}</span>{v.atributos && <span className="text-[#5C6B76]"> · {v.atributos}</span>}</td>
+                    <td className={TDN}>{fob != null ? formatear(fob, moneda) : <span className="text-[#5C6B76]">{esKit(v) ? "suma de componentes" : "sin FOB"}</span>}</td>
+                    <td className={TDN}>{courier != null ? formatear(courier, moneda) : "—"}</td>
+                    <td className={TDN}>{flete != null ? <>{formatear(flete, "USD")}<span className="block text-[10px] text-[#5C6B76]">{formatearNumero(p.peso_g!, "entero")} g</span></> : "—"}</td>
+                    <td className={`${TDN} font-semibold`}>{fob != null ? formatear(fob + (courier ?? 0) + (flete ?? 0), moneda) : "—"}</td>
+                    <td className={TDN}>{costoReal(v.costo_ultimo_usd, v.costo_ultimo_ars)}</td>
+                    <td className={TDN}>{costoReal(v.costo_promedio_usd, v.costo_promedio_ars)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      ) : (
       <section>
         <h2 className="text-sm font-bold mb-1">Costo estimado puesto en depósito</h2>
         <p className="text-xs text-[#5C6B76] mb-2">
@@ -484,8 +537,8 @@ export async function SeccionCosto({ s, p, sp, seccion, editando }: Props) {
                     <td className={TDN}>{m(c ? c.despachante + c.deposito : undefined)}</td>
                     <td className={`${TDN} font-semibold`}>{m(c?.costo)}</td>
                     <td className={`${TDN} text-[#5C6B76]`}>{m(c?.credito)}</td>
-                    <td className={TDN}>{v.costo_ultimo_ars != null || v.costo_ultimo_usd != null ? enVista({ ars: v.costo_ultimo_ars, usd: v.costo_ultimo_usd }, s.moneda) : <span className="text-[#5C6B76]">—</span>}</td>
-                    <td className={TDN}>{v.costo_promedio_ars != null || v.costo_promedio_usd != null ? enVista({ ars: v.costo_promedio_ars, usd: v.costo_promedio_usd }, s.moneda) : <span className="text-[#5C6B76]">—</span>}</td>
+                    <td className={TDN}>{costoReal(v.costo_ultimo_usd, v.costo_ultimo_ars)}</td>
+                    <td className={TDN}>{costoReal(v.costo_promedio_usd, v.costo_promedio_ars)}</td>
                   </tr>
                 );
               })}
@@ -493,9 +546,10 @@ export async function SeccionCosto({ s, p, sp, seccion, editando }: Props) {
           </table>
         </div>
         <p className="text-[10px] text-[#5C6B76] mt-1">
-          El FOB se carga en {p.tipo === "con_variaciones" ? "cada variación" : "Datos"}; los costos reales (último y promedio) salen de las facturas de compra y los despachos, en {s.moneda === "USD" ? "dólares" : "pesos"}.
+          El FOB se carga en {p.tipo === "con_variaciones" ? "cada variación" : "Datos"}; los costos reales (último y promedio) salen de las facturas de compra y los despachos, en dólares y en pesos.
         </p>
       </section>
+      )}
 
       {!editando && (
         <CajaCostoGeneral general={general} editando={editandoGeneral} ver={aqui(p, seccion)} editar={aqui(p, seccion, { editar: "general" })} />

@@ -123,7 +123,12 @@ Arriba, la caja del costo de importación del producto (se edita con el lápiz):
 
 En vista, cada valor muestra de dónde sale cuando no es propio: "de la categoría Notebooks", "general". En edición, cada campo vacío dice qué heredaría ("Vacío = hereda: 1,0 % (general).").
 
-Debajo, la tabla **Costo estimado puesto en depósito**, una fila por variación: FOB, Flete y seguro, CIF, Derechos y tasas, Despachante y depósito, **Costo estimado**, Crédito fiscal (aparte), Último costo real y Costo promedio (estos dos salen de las facturas de compra y los despachos). Si falta el flete, avisa: "Falta el flete: cargalo acá, en la categoría del producto (Familias) o en los valores generales."
+Debajo, el costo estimado, según la **Vía** del producto:
+
+- **Courier o avión** (todo lo que viene por avión viene por courier): tabla **Costo estimado por courier**, una fila por variación: FOB, el **% del courier** (8 % de entrada, sólo sobre el FOB), el **Flete** (peso × flete por kilo, US$ 13 de entrada; debajo, el peso), **Costo estimado** = FOB × 1,08 + peso × US$ 13, **Último costo real** y **Costo promedio**. Si el producto no tiene peso, avisa que el estimado no incluye el flete. El % y el flete por kilo son los de la configuración de vías de compra.
+- **Barco** o sin vía: tabla **Costo estimado puesto en depósito** (importación con despacho): FOB, Flete y seguro, CIF, Derechos y tasas, Despachante y depósito, **Costo estimado**, Crédito fiscal (aparte), Último costo real y Costo promedio. Si falta el flete (un % del FOB), avisa: "Falta el flete: cargalo acá, en la categoría del producto (Familias) o en los valores generales."
+
+El **Último costo real** y el **Costo promedio** salen de las compras por courier, las facturas de compra y los despachos, y se muestran en dólares y debajo en pesos.
 
 Al pie, la caja **Valores generales de importación** con su propio lápiz (la misma que en [Familias](/catalogo/familias)).
 
