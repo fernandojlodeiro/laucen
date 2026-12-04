@@ -52,6 +52,11 @@ export async function POST(req: Request) {
       }
       return Response.json({ ...tot, hechas: Math.min(hechas, ids.length), quedan: resto.length });
     }
+    // {accion: "reglas", org, aplicar}: reglas por defecto para todos los productos (Fer, 4/12; lib/seguimiento/regla.ts).
+    if (b.accion === "reglas" && b.org) {
+      const { reglasPorDefecto } = await import("@/lib/seguimiento/regla");
+      return Response.json(await reglasPorDefecto(b.org, (b as { aplicar?: boolean }).aplicar === true));
+    }
     if (b.accion === "ganancia" && b.org && b.items?.length) return Response.json(await recalcularGanancia(b.org, b.items.slice(0, 500), { via: b.via === "avion" ? "avion" : undefined }));
     if (b.accion === "leer" && b.urls?.length) {
       const urls = b.urls.filter((u) => /^https:\/\/[\w.]*mercadolibre\.com\.ar\//.test(u)).slice(0, 60);

@@ -15,7 +15,7 @@ import { guardarPrecio, precioDe } from "@/lib/precios";
 import { canalesMl } from "@/lib/precios-ml/datos";
 import { formatear } from "@/lib/moneda";
 
-import { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, decidirVariacion, textoMargen, sqlVigente, DIAS_VIGENCIA, type ModoRegla, type ComoRegla, type BasePiso, type Aviso } from "@/lib/seguimiento/regla-calculo";
+import { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, decidirVariacion, textoMargen, margenSobreCosto, sqlVigente, DIAS_VIGENCIA, type ModoRegla, type ComoRegla, type BasePiso, type Aviso } from "@/lib/seguimiento/regla-calculo";
 import { basesPiso } from "@/lib/seguimiento/piso";
 export { MODOS_REGLA, COMO_REGLA, objetivoDe, decidir, type ModoRegla, type ComoRegla };
 /** El techo con que arranca una regla nueva (Fer, 1/12): sin competencia, el doble del costo. */
@@ -30,7 +30,8 @@ export type Regla = {
   revisadaTs: Date | null; resultado: string | null;
 };
 
-const REGLA_VACIA: Regla = { modo: "apagada", contra: "mas_barato", seguimientoId: null, como: "pesos", diferencia: 0, piso: null, subir: false, techo: null, pisoMargen: null, techoMargen: null, revisadaTs: null, resultado: null };
+// Por defecto (Fer, 4/12): «X % abajo», 1 %.
+const REGLA_VACIA: Regla = { modo: "apagada", contra: "mas_barato", seguimientoId: null, como: "pct", diferencia: 1, piso: null, subir: false, techo: null, pisoMargen: null, techoMargen: null, revisadaTs: null, resultado: null };
 
 export async function reglaDe(org: string, productoId: number): Promise<Regla> {
   const r = await una<{ modo: ModoRegla; contra: "mas_barato" | "una"; seguimiento_id: number | null; como: ComoRegla; diferencia: number; piso: number | null; subir: boolean; techo: number | null; piso_margen_pct: number | null; techo_margen_pct: number | null; revisada_ts: Date | null; resultado: string | null }>(`
@@ -295,4 +296,52 @@ export async function vistaRegla(org: string, productoId: number) {
     consulta<{ n: number }>("select count(*)::int n from seguimiento_ajuste where organizacion_id = $1 and producto_id = $2 and estado = 'propuesto'", [org, productoId]),
   ]);
   return { regla, lista, clasicas, referencia: ref, objetivo, ajustes, propuestas: propuestas[0]?.n ?? 0 };
+}
+
+export type TechoPorDefecto = { productoId: number; sku: string; techo: number; antes: number | null; vendedor: string | null; precio: number | null; leidoTs: Date | null };
+
+/** Reglas por defecto para todos los productos (Fer, 4/12): «X % abajo», 1 %, y el techo (sin competencia, % sobre el costo)
+ *  subido al margen que hoy deja la publicación seguida más cara que está activa (nunca lo baja: queda el mayor entre el que
+ *  tenía —o el general— y ése). Los productos sin regla la reciben apagada, con piso del 15 % sobre el costo; las que
+ *  existen conservan su modo, contra quién y su piso. Los archivados sin regla no se tocan. Con aplicar = false sólo cuenta. */
+export async function reglasPorDefecto(org: string, aplicar: boolean) {
+  const prods = await consulta<{ id: number; sku: string; variacion_id: number | null; techo: number | null; existe: boolean }>(`
+    select p.id::int, coalesce(p.sku_base, '') sku, r.techo_margen_pct::float8 techo, r.producto_id is not null existe,
+           (select va.id::int from variacion va where va.producto_id = p.id order by va.es_default desc, va.id limit 1) variacion_id
+      from producto p left join seguimiento_regla r on r.organizacion_id = p.organizacion_id and r.producto_id = p.id
+     where p.organizacion_id = $1 and (p.estado <> 'archivado' or r.producto_id is not null)`, [org]);
+  const bases = await basesPiso(org, prods.map((p) => p.variacion_id).filter((v): v is number => v != null));
+  // La seguida más cara que está activa, en pesos, sin excluir ni internacional y revisada (con su último precio leído).
+  const caras = new Map((await consulta<{ producto_id: number; precio: number; vendedor: string | null; leido_ts: Date | null }>(`
+    select distinct on (sp.producto_id) sp.producto_id::int, sp.precio::float8, sp.vendedor, sp.leido_ts
+      from seguimiento_pub sp
+     where sp.organizacion_id = $1 and sp.estado = 'activa' and sp.precio > 0 and coalesce(sp.moneda, 'ARS') = 'ARS'
+       and not sp.excluido and not coalesce(sp.internacional, false) and sp.confirmada
+     order by sp.producto_id, sp.precio desc`, [org])).map((x) => [x.producto_id, x]));
+  const salida: TechoPorDefecto[] = [];
+  for (const p of prods) {
+    const b = p.variacion_id != null ? bases.get(p.variacion_id) : null;
+    const c = caras.get(p.id);
+    const margen = b && c ? Math.floor(margenSobreCosto(b, c.precio) * 10) / 10 : null;
+    const techo = Math.min(99999.99, Math.max(p.techo ?? TECHO_MARGEN_GENERAL, margen ?? 0));
+    salida.push({ productoId: p.id, sku: p.sku, techo, antes: p.techo, vendedor: c?.vendedor ?? null, precio: c?.precio ?? null, leidoTs: c?.leido_ts ?? null });
+  }
+  if (aplicar) {
+    for (let i = 0; i < salida.length; i += 500) {
+      const lote = salida.slice(i, i + 500);
+      await consulta(`
+        insert into seguimiento_regla (organizacion_id, producto_id, modo, contra, como, diferencia, piso_margen_pct, techo_margen_pct)
+        select $1, x.p, 'apagada', 'mas_barato', 'pct', 1, 15, x.t from unnest($2::bigint[], $3::numeric[]) x(p, t)
+        on conflict (organizacion_id, producto_id) do update set como = 'pct', diferencia = 1, techo_margen_pct = excluded.techo_margen_pct, actualizado_ts = now()`,
+        [org, lote.map((x) => x.productoId), lote.map((x) => x.techo)]);
+    }
+  }
+  const subidos = salida.filter((x) => x.techo > (x.antes ?? TECHO_MARGEN_GENERAL));
+  return {
+    productos: salida.length, nuevas: prods.filter((p) => !p.existe).length, existentes: prods.filter((p) => p.existe).length,
+    techoSubido: subidos.length, techoSubidoConLecturaVieja: subidos.filter((x) => !x.leidoTs || Date.now() - new Date(x.leidoTs).getTime() > DIAS_VIGENCIA * 86_400_000).length,
+    techosMasAltos: [...subidos].sort((a, b) => b.techo - a.techo).slice(0, 25),
+    distribucion: [100, 150, 200, 300, 500, 1000].map((t) => ({ hasta: t, productos: salida.filter((x) => x.techo <= t).length })),
+    aplicado: aplicar,
+  };
 }
