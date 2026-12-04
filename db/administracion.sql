@@ -593,3 +593,61 @@ begin
   end if;
   return null;
 end $$;
+
+-- ── Costo de los kits (Fer, 4/12) ─────────────────────────
+-- Un kit no se compra: su costo (último y promedio, en dólares y en pesos) es
+-- la suma del de sus componentes por su cantidad, menos la pieza que sobra al
+-- armarlo (vuelve al stock). Lo mantiene la base sola: cambia el costo de un
+-- componente o la lista de componentes → se recalcula. Si a un componente le
+-- falta el costo, el kit queda sin costo (la regla de precio lo avisa).
+create or replace function kit_recalcular_costo(p_kits bigint[]) returns void
+language sql as $$
+  update variacion vk set costo_ultimo_usd = s.ult_usd, costo_ultimo_ars = s.ult_ars,
+                          costo_promedio_usd = s.prom_usd, costo_promedio_ars = s.prom_ars
+    from (select k.variacion_kit_id kit,
+                 case when bool_and(c.costo_ultimo_usd is not null) then sum(k.f * c.costo_ultimo_usd) end ult_usd,
+                 case when bool_and(c.costo_ultimo_ars is not null) then sum(k.f * c.costo_ultimo_ars) end ult_ars,
+                 case when bool_and(coalesce(c.costo_promedio_usd, c.costo_ultimo_usd) is not null)
+                      then sum(k.f * coalesce(c.costo_promedio_usd, c.costo_ultimo_usd)) end prom_usd,
+                 case when bool_and(coalesce(c.costo_promedio_ars, c.costo_ultimo_ars) is not null)
+                      then sum(k.f * coalesce(c.costo_promedio_ars, c.costo_ultimo_ars)) end prom_ars
+            from (select variacion_kit_id, variacion_componente_id, case when sobrante then -cantidad else cantidad end f
+                    from kit_componente where variacion_kit_id = any(p_kits)) k
+            join variacion c on c.id = k.variacion_componente_id
+           group by k.variacion_kit_id
+          union all
+          -- Un kit que se quedó sin componentes, sin costo.
+          select x, null, null, null, null from unnest(p_kits) x
+           where not exists (select 1 from kit_componente where variacion_kit_id = x)
+             and exists (select 1 from variacion v join producto p on p.id = v.producto_id where v.id = x and p.tipo = 'kit')) s
+   where vk.id = s.kit
+     and (vk.costo_ultimo_usd, vk.costo_ultimo_ars, vk.costo_promedio_usd, vk.costo_promedio_ars)
+         is distinct from (s.ult_usd, s.ult_ars, s.prom_usd, s.prom_ars);
+$$;
+
+create or replace function kit_costo_por_componente() returns trigger
+language plpgsql as $$
+begin
+  if pg_trigger_depth() > 6 then return null; end if;
+  perform kit_recalcular_costo(array(select distinct variacion_kit_id from kit_componente where variacion_componente_id = new.id));
+  return null;
+end $$;
+drop trigger if exists kit_costo_por_componente on variacion;
+create trigger kit_costo_por_componente after update of costo_ultimo_usd, costo_ultimo_ars, costo_promedio_usd, costo_promedio_ars on variacion
+  for each row when ((old.costo_ultimo_usd, old.costo_ultimo_ars, old.costo_promedio_usd, old.costo_promedio_ars)
+                     is distinct from (new.costo_ultimo_usd, new.costo_ultimo_ars, new.costo_promedio_usd, new.costo_promedio_ars))
+  execute function kit_costo_por_componente();
+
+create or replace function kit_costo_por_lista() returns trigger
+language plpgsql as $$
+begin
+  perform kit_recalcular_costo(array_remove(array[case when tg_op <> 'INSERT' then old.variacion_kit_id end,
+                                                  case when tg_op <> 'DELETE' then new.variacion_kit_id end], null));
+  return null;
+end $$;
+drop trigger if exists kit_costo_por_lista on kit_componente;
+create trigger kit_costo_por_lista after insert or update or delete on kit_componente
+  for each row execute function kit_costo_por_lista();
+
+-- Los kits de antes (y los que se hayan desfasado): sólo toca los que cambian.
+select kit_recalcular_costo(array(select distinct variacion_kit_id from kit_componente));

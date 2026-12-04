@@ -4,6 +4,7 @@
 // la pasa a edición (?editar=regla) y ahí quedan «Grabar» y «Cancelar».
 
 import { formatear } from "@/lib/moneda";
+import { consulta } from "@/lib/erp/base";
 import { vistaRegla, MODOS_REGLA, COMO_REGLA } from "@/lib/seguimiento/regla";
 import { BotonesFicha, Dato, Estado, TituloSeccion, CAJA, CAMPO, ETIQUETA } from "@/app/componentes/erp";
 import CampoNumero from "@/app/componentes/CampoNumero";
@@ -43,6 +44,12 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
   const hoy = simular(v.clasicas, candidatas, r);
   // El piso de hoy (la variación principal): con margen, sale del costo al dólar del día.
   const base0 = v.clasicas[0]?.base ?? null;
+  // Un kit sin costo: su costo es la suma de sus componentes (lo calcula la base); se dice a cuáles les falta.
+  const faltanKit = base0 ? [] : (await consulta<{ sku: string }>(`
+    select distinct c.sku from producto p join variacion vk on vk.producto_id = p.id and vk.es_default
+      join kit_componente k on k.variacion_kit_id = vk.id join variacion c on c.id = k.variacion_componente_id
+     where p.id = $2 and p.organizacion_id = $1 and c.costo_ultimo_usd is null order by c.sku`, [org, productoId])).map((x) => x.sku);
+  const sinCosto = faltanKit.length ? `Es un kit y a ${faltanKit.length === 1 ? "este componente" : "estos componentes"} le${faltanKit.length === 1 ? "" : "s"} falta el costo en dólares: ${faltanKit.join(", ")}.` : "Este producto no tiene costo en dólares.";
   // El % de ganancia sobre el costo al lado de cada precio (Fer, 2/12): con el costo y el dólar de hoy de cada variación.
   const baseDe = (sku: string) => v.clasicas.find((c) => c.sku === sku)?.base ?? base0;
   const pisoHoy = pisoDe(r, base0);
@@ -98,7 +105,7 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
           </label>
           <label><span className={ETIQUETA}>Piso: margen mínimo sobre el costo (%)</span>
             <CampoNumero name="piso_margen" valor={margenForm} tipo="pct" className={`${CAMPO} w-full`} />
-            <span className="block text-[10px] text-[#5C6B76] mt-0.5">La Clásica nunca baja del precio que, pagado lo de Mercado Libre, deja el costo en dólares al dólar del día más este %. Se recalcula todos los días.{base0 ? ` Hoy: ${textoPiso(margenForm ?? 0, base0)}.` : " Este producto no tiene costo en dólares."}</span>
+            <span className="block text-[10px] text-[#5C6B76] mt-0.5">La Clásica nunca baja del precio que, pagado lo de Mercado Libre, deja el costo en dólares al dólar del día más este %. Se recalcula todos los días.{base0 ? ` Hoy: ${textoPiso(margenForm ?? 0, base0)}.` : ` ${sinCosto}`}</span>
           </label>
           <label><span className={ETIQUETA}>O piso fijo: la Clásica nunca baja de</span>
             <CampoNumero name="piso" valor={r.piso} tipo="pesos" className={`${CAMPO} w-full`} />
