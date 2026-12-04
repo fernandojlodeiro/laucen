@@ -302,7 +302,7 @@ export type TechoPorDefecto = { productoId: number; sku: string; techo: number; 
 
 /** Reglas por defecto para todos los productos (Fer, 4/12): «X % abajo», 1 %, y el techo (sin competencia, % sobre el costo)
  *  subido al margen que hoy deja la publicación seguida más cara que está activa (nunca lo baja: queda el mayor entre el que
- *  tenía —o el general— y ése). Los productos sin regla la reciben apagada, con piso del 15 % sobre el costo; las que
+ *  tenía —o el general— y ése). Las seguidas que pasan el doble de la del medio del producto no cuentan (packs). Los productos sin regla la reciben apagada, con piso del 15 % sobre el costo; las que
  *  existen conservan su modo, contra quién y su piso. Los archivados sin regla no se tocan. Con aplicar = false sólo cuenta. */
 export async function reglasPorDefecto(org: string, aplicar: boolean) {
   const prods = await consulta<{ id: number; sku: string; variacion_id: number | null; techo: number | null; existe: boolean }>(`
@@ -311,13 +311,22 @@ export async function reglasPorDefecto(org: string, aplicar: boolean) {
       from producto p left join seguimiento_regla r on r.organizacion_id = p.organizacion_id and r.producto_id = p.id
      where p.organizacion_id = $1 and (p.estado <> 'archivado' or r.producto_id is not null)`, [org]);
   const bases = await basesPiso(org, prods.map((p) => p.variacion_id).filter((v): v is number => v != null));
-  // La seguida más cara que está activa, en pesos, sin excluir ni internacional y revisada (con su último precio leído).
-  const caras = new Map((await consulta<{ producto_id: number; precio: number; vendedor: string | null; leido_ts: Date | null }>(`
-    select distinct on (sp.producto_id) sp.producto_id::int, sp.precio::float8, sp.vendedor, sp.leido_ts
+  // Las seguidas activas, en pesos, sin excluir ni internacionales y revisadas (con su último precio leído). La más cara
+  // sin contar las que pasan el doble de la del medio del producto (Fer, 4/12: suelen ser packs o productos distintos).
+  const activas = await consulta<{ producto_id: number; precio: number; vendedor: string | null; leido_ts: Date | null }>(`
+    select sp.producto_id::int, sp.precio::float8, sp.vendedor, sp.leido_ts
       from seguimiento_pub sp
      where sp.organizacion_id = $1 and sp.estado = 'activa' and sp.precio > 0 and coalesce(sp.moneda, 'ARS') = 'ARS'
-       and not sp.excluido and not coalesce(sp.internacional, false) and sp.confirmada
-     order by sp.producto_id, sp.precio desc`, [org])).map((x) => [x.producto_id, x]));
+       and not sp.excluido and not coalesce(sp.internacional, false) and sp.confirmada`, [org]);
+  const porProducto = new Map<number, typeof activas>();
+  for (const x of activas) porProducto.set(x.producto_id, [...(porProducto.get(x.producto_id) ?? []), x]);
+  const caras = new Map<number, (typeof activas)[number]>();
+  for (const [pid, xs] of porProducto) {
+    const orden = [...xs].sort((a, b) => a.precio - b.precio);
+    const medio = orden.length % 2 ? orden[(orden.length - 1) / 2].precio : (orden[orden.length / 2 - 1].precio + orden[orden.length / 2].precio) / 2;
+    const validas = orden.filter((x) => x.precio <= medio * 2);
+    if (validas.length) caras.set(pid, validas[validas.length - 1]);
+  }
   const salida: TechoPorDefecto[] = [];
   for (const p of prods) {
     const b = p.variacion_id != null ? bases.get(p.variacion_id) : null;
