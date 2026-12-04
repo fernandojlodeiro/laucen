@@ -82,6 +82,8 @@ La IA le avisa al comprador que **deriva su caso a una persona del equipo** cuan
 - tiene un problema o reclama (no le llegó, llegó roto, incompleto o distinto, no funciona, quiere devolverlo o cambiarlo, la factura está mal…) y la solución no está clarísima en los datos y en las reglas de la tienda: **ante la menor duda, deriva**;
 - buscó un dato técnico en internet y no lo encontró o las fuentes no coinciden.
 
+Un pedido de **factura A** (o de pasar el CUIT o la razón social) no se deriva: la IA lo contesta sola, pidiendo el CUIT si falta.
+
 En las **preguntas** nunca se deriva: Mercado Libre no deja seguir la charla en una pregunta, así que siempre se contestan.
 
 El aviso dice que una persona del equipo le va a responder **en breve** si es dentro del horario de atención, o **en el horario habitual de atención** si no. El horario es el de la tienda web (Configuración › Tienda web); si no está cargado, dice «en nuestro horario habitual de atención». Con el interruptor de mensajes prendido, ese aviso se manda solo; desde ahí **la IA no contesta más sola esa conversación**, que queda marcada **"Derivada a una persona"** y cuenta como sin responder hasta que alguien del equipo le escriba (desde Laucen o desde Mercado Libre). Además:

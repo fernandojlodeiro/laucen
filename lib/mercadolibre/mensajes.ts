@@ -120,6 +120,7 @@ async function revisarFacturaDeLaVenta(cuenta: CuentaMl, pack: string | number) 
 const INSTRUCCIONES = `Sos quien atiende la posventa de una tienda argentina en Mercado Libre. Escribí la próxima respuesta al comprador, en castellano rioplatense, cordial y breve (1 a 4 oraciones, máximo 350 caracteres, que es el límite de ML).
 Reglas de Mercado Libre: nada de teléfonos, mails ni redes; links, sólo los de publicaciones nuestras de Mercado Libre que figuren en productos_pedidos, nunca otros; no ofrecer arreglos por fuera de ML.
 Usá SOLO los datos del pedido y del envío que te paso; no prometas fechas que no figuran. Para una pregunta técnica del producto comprado (memoria, ampliaciones, discos, compatibilidad, etc.), usá los datos_tecnicos de su línea: es lo que la tienda sabe del equipo (${REGLA_MARCAS}). Si el dato técnico no está en ningún lado, no lo inventes: el estado es "falta_dato" (se va a buscar en internet).
+Un pedido de factura (factura A, pasar el CUIT o la razón social, corregir los datos de facturación) no es un dato técnico: nunca es "falta_dato". Si quiere factura A y no pasó el CUIT, pedíselo (con la razón social si no figura); si ya lo pasó, confirmale que tomamos nota.
 Si el comprador tiene un problema o reclama (no le llegó, llegó roto, incompleto o distinto, no funciona, quiere devolverlo o cambiarlo, la factura está mal, etc.): contestá vos sólo si la solución está clarísima en los datos y en las reglas de la tienda. Ante la menor duda, o si es algo que no está en lo que te paso, el estado es "derivar": en "texto", empatía en pocas palabras y el aviso de que derivás el caso.
 ${AVISO_DERIVAR}
 Si traigo productos_pedidos, el comprador pide también otros productos: cada uno trae las publicaciones nuestras que se encontraron (con link, plan y stock disponible) o ninguna. Usá sólo esos datos; qué decir según haya o no stock lo dicen las reglas de la tienda. Un solo link por producto, el de la primera con stock.
@@ -140,11 +141,21 @@ Nunca nombres de dónde salió ni pongas links que no sean de nuestras publicaci
 const CON_INTERNET = `
 
 SEGUNDA VUELTA: en la primera te faltó un dato. Se buscó en internet y el resultado está en DATO_DE_INTERNET. Ahora contestá siempre:
-- "no_encontrado" o "no_aplica": decí con amabilidad que no logramos conseguir ese dato y avisá que derivás el caso a una persona (estado "derivar").
+- "no_encontrado": decí con amabilidad que no logramos conseguir ese dato y avisá que derivás el caso a una persona (estado "derivar").
+- "no_aplica": no era un dato del producto (es de facturación, envío, stock, políticas…). Contestá con las reglas de siempre y el estado que corresponda; no derives sólo por esto.
 - "seguro" o "duda": el estado es "ok".`;
 
-/** Con lo encontrado así, la IA no lo resuelve sola: deriva. */
-const DERIVA_CON: Hallazgo["certeza"][] = ["contradice", "no_encontrado", "no_aplica"];
+/** Con lo encontrado así, la IA no lo resuelve sola: deriva. «no_aplica» (no era un dato del producto: una factura A, el
+ *  envío…) no deriva por sí solo: vale lo que decida la IA en la segunda vuelta (Fer, 4/12: un pedido de factura A quedó
+ *  derivado aunque la respuesta pedía el CUIT y no avisaba ninguna derivación). */
+const DERIVA_CON: Hallazgo["certeza"][] = ["contradice", "no_encontrado"];
+
+/** El estado final después de buscar en internet. Puro. «nada» no aplica acá (hubo una pregunta) y «falta_dato» ya no
+ *  puede seguir faltando: si la IA lo repite, se deriva. */
+export function estadoSegundaVuelta(certeza: Hallazgo["certeza"], estadoIa: string): "ok" | "derivar" {
+  if (DERIVA_CON.includes(certeza)) return "derivar";
+  return estadoIa === "derivar" || estadoIa === "persona" || estadoIa === "falta_dato" ? "derivar" : "ok";
+}
 
 /** La compra leída de ML (sólo lectura) cuando no está en Laucen: una venta anterior al día desde el que se traen
  *  pedidos (Fer, 22/10: sin ella la IA no sabía qué producto era y contestó genérico). Lo que diga la venta: producto,
@@ -216,8 +227,8 @@ export async function sugerirMensaje(org: string, packId: string): Promise<{ tex
     const linea = ((pedido as { lineas?: { titulo: string | null; producto_id: number | null }[] } | null)?.lineas ?? [])[0];
     const productoId = linea?.producto_id ?? null;
     const buscado = (productoId ? await productoParaBuscar(org, productoId) : null) ?? (linea?.titulo ? { titulo: linea.titulo } : null);
-    // Sin un producto que buscar, es como si no fuera un dato del producto: se deriva igual.
-    internet = buscado ? await buscarEnInternet(buscado, delComprador) : { certeza: "no_aplica", dato: "", fuentes: [], usd: 0 };
+    // Sin un producto que buscar, el dato técnico no se puede conseguir: se deriva.
+    internet = buscado ? await buscarEnInternet(buscado, delComprador) : { certeza: "no_encontrado", dato: "", fuentes: [], usd: 0 };
     if (!internet.error) {
       await guardarHallazgo(org, productoId, delComprador, internet, `Mensaje de Mercado Libre (pack ${packId})`);
       const r2 = await pedirClaude({
@@ -225,7 +236,7 @@ export async function sugerirMensaje(org: string, packId: string): Promise<{ tex
         contenido: contenido(`\n\nDATO_DE_INTERNET:\n${JSON.stringify(hallazgoParaIa(internet, false))}`),
       });
       const p2 = "error" in r2 ? null : leerPropuesta(r2.texto);
-      if (p2?.texto) p = { texto: p2.texto, estado: DERIVA_CON.includes(internet.certeza) || p2.estado === "derivar" || p2.estado === "persona" ? "derivar" : "ok" };
+      if (p2?.texto) p = { texto: p2.texto, estado: estadoSegundaVuelta(internet.certeza, p2.estado) };
     }
   }
   // No necesita respuesta (un «gracias»): no se propone nada y deja de contar como sin responder hasta que escriba de nuevo.
