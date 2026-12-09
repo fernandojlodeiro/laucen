@@ -9,11 +9,25 @@ import { asegurarEsquemaErp } from "@/lib/erp/esquema";
 import { aplicarMlauEncontradas, leerSeguidas, orgsConSeguimiento } from "@/lib/seguimiento";
 import { revisarReglasPorMargen } from "@/lib/seguimiento/regla";
 import { seguirTandas } from "@/lib/compras/precio-mercado";
+import { pool } from "@/db";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export async function GET(req: Request) {
+  // Una tanda (Fer, 9/12): la vuelta de la madrugada no llega a leer todo en 5 minutos (leía ~40 y las de las reglas
+  // quedaban viejas). La base llama acá cada 5 minutos (pg_cron «seguimiento-tandas», db/seguimiento.sql) y cada llamada
+  // lee las que más tiempo llevan sin leerse de las que tocan, hasta 60. Si no toca ninguna, no gasta nada.
+  const url = new URL(req.url);
+  if (url.searchParams.get("tanda")) {
+    const clave = url.searchParams.get("clave");
+    const ok = clave ? await pool.query("select 1 from erp_llave where id = 1 and clave = $1", [clave]) : null;
+    if (!ok?.rowCount) return new Response("no autorizado", { status: 401 });
+    await asegurarEsquemaErp();
+    const salida: Record<string, unknown> = {};
+    for (const org of await orgsConSeguimiento()) salida[org] = await leerSeguidas(org, { max: 60 }).catch((e) => ({ error: String(e) }));
+    return Response.json(salida);
+  }
   const secreto = process.env.CRON_SECRET;
   if (secreto && req.headers.get("authorization") !== `Bearer ${secreto}`) {
     return new Response("no autorizado", { status: 401 });

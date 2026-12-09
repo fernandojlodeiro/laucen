@@ -289,3 +289,18 @@ create table if not exists seguimiento_revision (
 );
 alter table seguimiento_revision enable row level security;
 select erp_politica_org('seguimiento_revision');
+
+-- Lectura por tandas (Fer, 9/12): la vuelta de la madrugada (Vercel Cron, 5 minutos como mucho) leía ~40 seguidas y las
+-- de las reglas prendidas, que se leen todos los días, quedaban viejas («no se leyó en los últimos 3 días»). Cada 5
+-- minutos la base llama a /api/seguimiento/cron?tanda=1: lee hasta 60 de las que tocan; si no toca ninguna, no gasta.
+do $$
+declare j record; cmd text := $c$select net.http_get('https://laucen.com/api/seguimiento/cron?tanda=1&clave=' || (select clave from public.erp_llave where id = 1), timeout_milliseconds := 290000)$c$;
+begin
+  if to_regclass('cron.job') is null then return; end if;
+  select jobid, command into j from cron.job where jobname = 'seguimiento-tandas';
+  if not found then perform cron.schedule('seguimiento-tandas', '*/5 * * * *', cmd);
+  elsif j.command is distinct from cmd then perform cron.alter_job(j.jobid, command := cmd);
+  end if;
+exception when others then
+  raise notice 'pg_cron: no se pudo ajustar seguimiento-tandas (%)', sqlerrm;
+end $$;

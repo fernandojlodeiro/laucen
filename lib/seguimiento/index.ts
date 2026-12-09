@@ -810,7 +810,7 @@ async function leerUserProduct(cuenta: CuentaMl, s: Seguida): Promise<boolean> {
 
 /** Lee las seguidas que tocan (pasaron los días de la configuración, o nunca se leyeron), o las de un producto. En la vuelta
  *  sola (sin producto ni ids), las comunes sólo de productos a la venta. */
-export async function leerSeguidas(org: string, o: { productoId?: number; todas?: boolean; ids?: number[] } = {}): Promise<{ catalogo: number; comunes: number; sinPresupuesto: number }> {
+export async function leerSeguidas(org: string, o: { productoId?: number; todas?: boolean; ids?: number[]; max?: number } = {}): Promise<{ catalogo: number; comunes: number; sinPresupuesto: number }> {
   const { frecuenciaDias, pausadasDias, pausadasMeses } = await configSeguimiento(org);
   const seguidas = await consulta<Seguida>(`
     -- Las que importan para una regla prendida (Fer, 1/12): la elegida, las 3 más baratas de las que cuentan y las de
@@ -838,7 +838,7 @@ export async function leerSeguidas(org: string, o: { productoId?: number; todas?
             or exists (select 1 from producto p where p.id = sp.producto_id and ${SQL_A_LA_VENTA}))
        -- Pausada hace más de «pausadas_meses»: frenada hasta «Reanudar».
        and (not $6::boolean or not (sp.estado = 'pausada' and $8::int > 0 and sp.pausada_desde < now() - make_interval(months => $8::int)))
-     order by sp.leido_ts nulls first limit 2000`, [org, o.productoId ?? null, !!o.todas, frecuenciaDias, o.ids?.length ? o.ids : null, !o.productoId && !o.ids?.length, pausadasDias, pausadasMeses]);
+     order by sp.leido_ts nulls first limit ${Math.max(1, Math.min(2000, Math.floor(o.max ?? 2000)))}`, [org, o.productoId ?? null, !!o.todas, frecuenciaDias, o.ids?.length ? o.ids : null, !o.productoId && !o.ids?.length, pausadasDias, pausadasMeses]);
   if (!seguidas.length) return { catalogo: 0, comunes: 0, sinPresupuesto: 0 };
   const cuenta = (await nuestras(org)).cuentas[0];
   // Las MLAU (productos de vendedor) no se leen con Apify: la API dice en qué catálogo compiten (si compiten).

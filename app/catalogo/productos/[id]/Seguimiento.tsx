@@ -288,7 +288,7 @@ export default async function SeccionSeguimiento({ s, p, sp }: { s: { org: { id:
           </form>
         </AltaNueva>
         <p className="text-[11px] text-[#5C6B76] mb-2">
-          Se vuelven a leer cada {conf.frecuenciaDias} día{conf.frecuenciaDias === 1 ? "" : "s"}, a la madrugada (Configuración › Seguimiento de publicaciones).
+          Se vuelven a leer solas cada {conf.frecuenciaDias} día{conf.frecuenciaDias === 1 ? "" : "s"} (Configuración › Seguimiento de publicaciones); con la regla de precio prendida, las que importan para la regla, todos los días.
           Las de catálogo se leen gratis; las comunes, con un costo chico.
           {venta && !venta.ok && <> <b className="text-[#7A5600]">Este producto no está a la venta</b> (sin publicación activa en Mercado Libre o sin stock disponible): las comunes no se releen solas; quedan de referencia y «Leer ahora» las lee a pedido.</>}
           Las marcadas 🤖 las siguió sola la búsqueda de precio de mercado: no cuentan para la regla de precio hasta que tildás «Revisada».
