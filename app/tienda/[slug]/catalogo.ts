@@ -472,8 +472,9 @@ export async function buscarProductos(t: Tienda, f: Filtros, porPagina = POR_PAG
   return { productos, total: base.length, facetas };
 }
 
-/** El estado del pedido como lo entiende el comprador. */
-export function estadoCriollo(estado: string, estadoPago: string, metodoTipo: string | null): { texto: string; color: string } {
+/** El estado del pedido como lo entiende el comprador. `medio`: el tipo del medio de pago de la tienda
+ *  (datos_externos.tienda.medio: transferencia, efectivo…). «Lo pagás al retirar» es sólo para el que retira en el local. */
+export function estadoCriollo(estado: string, estadoPago: string, metodoTipo: string | null, medio?: string | null): { texto: string; color: string } {
   if (estado === "cancelado") return { texto: "Cancelado", color: "bg-gray-200 text-gray-700" };
   if (estado === "devuelto") return { texto: "Devuelto", color: "bg-gray-200 text-gray-700" };
   if (estado === "entregado") return { texto: "Entregado", color: "bg-green-100 text-green-800" };
@@ -482,6 +483,12 @@ export function estadoCriollo(estado: string, estadoPago: string, metodoTipo: st
   if (estado === "en_preparacion") return { texto: "En preparación", color: "bg-blue-100 text-blue-800" };
   if (estado === "pagado" || estadoPago === "pagado") return { texto: "Pagado", color: "bg-green-100 text-green-800" };
   if (estadoPago === "a_convenir") return { texto: "Recibido", color: "bg-blue-100 text-blue-800" };
-  if (estadoPago === "a_cobrar") return { texto: "Recibido · lo pagás al retirar", color: "bg-amber-100 text-amber-900" };
+  const retira = !metodoTipo || metodoTipo === "retiro";
+  if (estadoPago === "a_cobrar") {
+    if (retira && medio === "transferencia") return { texto: "Recibido · esperamos tu transferencia o tu pago en el local", color: "bg-amber-100 text-amber-900" };
+    if (retira) return { texto: "Recibido · lo pagás al retirar", color: "bg-amber-100 text-amber-900" };
+    return { texto: "Recibido · esperando tu pago", color: "bg-amber-100 text-amber-900" };
+  }
+  if (medio === "transferencia") return { texto: "Recibido · esperando tu transferencia", color: "bg-amber-100 text-amber-900" };
   return { texto: "Pendiente de pago", color: "bg-amber-100 text-amber-900" };
 }

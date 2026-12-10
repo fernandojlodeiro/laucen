@@ -327,7 +327,14 @@ export async function crearPedido(org: string, entrada: PedidoEntrada, quien: st
     // Efectivo al retirar: no espera el pago, queda «A cobrar» (sólo un pedido
     // vivo que mueve stock; no las ventas históricas ni las de ML).
     const vivo = estado === "nuevo" && entrada.afecta_stock !== false && !(entrada.datos_externos && "ml" in entrada.datos_externos);
-    if (vivo && estadoPago === "pendiente" && esMedioEfectivo(entrada.medio_pago)) estadoPago = "a_cobrar";
+    // Sólo si lo retira en el local: con envío por transporte no hay quién cobre el efectivo, y un medio como «Transferencia o
+    // efectivo» espera la transferencia antes de prepararse (Fer, 10/12: se despachaba sin cobrar).
+    if (vivo && estadoPago === "pendiente" && esMedioEfectivo(entrada.medio_pago)) {
+      const tipoEnvio = entrada.metodo_envio_id
+        ? (await c.query<{ tipo: string }>("select tipo from metodo_envio where id = $1 and organizacion_id = $2", [entrada.metodo_envio_id, org])).rows[0]?.tipo ?? null
+        : null;
+      if (!tipoEnvio || tipoEnvio === "retiro") estadoPago = "a_cobrar";
+    }
 
     const p = (await c.query<{ id: string }>(`
       insert into pedido (organizacion_id, canal_id, cliente_id, id_externo, fecha, estado, moneda, total_ars, total_usd,

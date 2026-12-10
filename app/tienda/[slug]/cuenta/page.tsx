@@ -118,9 +118,9 @@ export default async function Cuenta({ params, searchParams }: Props) {
     );
   }
 
-  const pedidos = await consulta<{ id: number; codigo: string; fecha: string; estado: string; estado_pago: string; metodo_tipo: string | null; moneda: Moneda; total: string; unidades: number }>(`
+  const pedidos = await consulta<{ id: number; codigo: string; fecha: string; estado: string; estado_pago: string; metodo_tipo: string | null; medio: string | null; moneda: Moneda; total: string; unidades: number }>(`
     select p.id::int, p.codigo_seguimiento codigo, to_char(p.fecha at time zone 'America/Argentina/Buenos_Aires', 'DD/MM/YYYY') fecha,
-           p.estado, p.estado_pago, me.tipo metodo_tipo, p.moneda, case when p.moneda = 'USD' then p.total_usd else p.total_ars end total,
+           p.estado, p.estado_pago, me.tipo metodo_tipo, p.datos_externos #>> '{tienda,medio}' medio, p.moneda, case when p.moneda = 'USD' then p.total_usd else p.total_ars end total,
            (select coalesce(sum(cantidad), 0)::int from pedido_linea where pedido_id = p.id) unidades
       from pedido p left join metodo_envio me on me.id = p.metodo_envio_id
      where p.organizacion_id = $1 and p.canal_id = $2 and p.cliente_id = $3 and p.codigo_seguimiento is not null
@@ -143,7 +143,7 @@ export default async function Cuenta({ params, searchParams }: Props) {
       {pedidos.length ? (
         <ul className="divide-y divide-gray-100 rounded-md bg-white shadow-[0_1px_2px_0_rgba(0,0,0,.12)]">
           {pedidos.map((p) => {
-            const e = estadoCriollo(p.estado, p.estado_pago, p.metodo_tipo);
+            const e = estadoCriollo(p.estado, p.estado_pago, p.metodo_tipo, p.medio);
             return (
               <li key={p.id}>
                 <Link href={rutaTienda(t, `/pedido/${p.codigo}`)} className="flex items-center justify-between gap-3 p-4 hover:bg-gray-50">

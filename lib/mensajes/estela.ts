@@ -320,10 +320,10 @@ async function correr(nombre: string, e: Record<string, unknown>, chat: Chat, t:
       ].filter(Boolean).join("\n");
     }
     case "estado_pedido": case "pedidos_del_cliente": {
-      const filas = await consulta<{ id: number; fecha: string; estado: string; estado_pago: string; total: string; moneda: "ARS" | "USD"; telefono: string | null; movil: string | null; cliente_id: number | null; metodo_tipo: string | null; tracking: string | null; envio_estado: string | null }>(`
+      const filas = await consulta<{ id: number; fecha: string; estado: string; estado_pago: string; total: string; moneda: "ARS" | "USD"; telefono: string | null; movil: string | null; cliente_id: number | null; metodo_tipo: string | null; medio: string | null; tracking: string | null; envio_estado: string | null }>(`
         select p.id::int, to_char(p.fecha at time zone 'America/Argentina/Buenos_Aires', 'DD/MM/YYYY') fecha, p.estado, p.estado_pago, p.moneda,
                case when p.moneda = 'USD' then p.total_usd else p.total_ars end total, cl.telefono, cl.whatsapp movil, p.cliente_id::int,
-               me.tipo metodo_tipo,
+               me.tipo metodo_tipo, p.datos_externos #>> '{tienda,medio}' medio,
                (select tracking from envio where pedido_id = p.id order by id desc limit 1) tracking,
                (select estado from envio where pedido_id = p.id order by id desc limit 1) envio_estado
           from pedido p left join cliente cl on cl.id = p.cliente_id left join metodo_envio me on me.id = p.metodo_envio_id
@@ -335,7 +335,7 @@ async function correr(nombre: string, e: Record<string, unknown>, chat: Chat, t:
         || mismoTelefono(f.telefono, chat.externo) || mismoTelefono(f.movil, chat.externo));
       if (!filas.length) return nombre === "estado_pedido" ? "No existe un pedido con ese número." : "No encontré pedidos de este cliente (puede que haya comprado con otro teléfono o mail).";
       if (!suyos.length) return "Ese pedido no está a nombre de este teléfono: por seguridad no le podés dar el estado. Que lo consulte desde el teléfono con el que compró, o derivalo a una persona.";
-      return suyos.map((f) => `Pedido #${f.id} del ${f.fecha}: ${estadoCriollo(f.estado, f.estado_pago, f.metodo_tipo).texto}, total ${formatear(Number(f.total), f.moneda)}${f.tracking ? `, seguimiento ${f.tracking}` : ""}.`).join("\n");
+      return suyos.map((f) => `Pedido #${f.id} del ${f.fecha}: ${estadoCriollo(f.estado, f.estado_pago, f.metodo_tipo, f.medio).texto}, total ${formatear(Number(f.total), f.moneda)}${f.tracking ? `, seguimiento ${f.tracking}` : ""}.`).join("\n");
     }
     case "identificar_cliente": {
       if (chat.clienteId) return "Este chat ya está enlazado a un cliente.";

@@ -92,7 +92,7 @@ export default async function PaginaPedido({ params, searchParams }: Props) {
   if (!d) notFound();
   const { p, lineas, envios, medio } = d;
   const m = p.moneda;
-  const estado = estadoCriollo(p.estado, p.estado_pago, p.metodo_tipo);
+  const estado = estadoCriollo(p.estado, p.estado_pago, p.metodo_tipo, p.medio);
   const pagado = p.estado_pago === "pagado";
   const pendiente = (p.estado_pago === "pendiente" || p.estado_pago === "a_cobrar") && p.estado !== "cancelado";
   const cuenta = await cuentaActual(t);
@@ -203,6 +203,13 @@ export default async function PaginaPedido({ params, searchParams }: Props) {
       {pendiente && (p.medio === "transferencia" || p.medio === "efectivo") && (
         <section className="space-y-3 rounded-md border border-amber-200 bg-amber-50 p-4 sm:p-5">
           <h2 className="text-lg font-bold">{p.medio === "transferencia" ? "Cómo transferir" : "Cómo pagar"}</h2>
+          {p.medio === "transferencia" && (
+            <p className="text-sm leading-relaxed text-gray-700">
+              {!p.metodo_tipo || p.metodo_tipo === "retiro"
+                ? "Aguardamos tu transferencia: cuando la hagas, mandanos el comprobante por WhatsApp. Si preferís pagar en efectivo, te esperamos en el local."
+                : "Aguardamos tu transferencia: cuando la hagas, mandanos el comprobante por WhatsApp y, apenas se acredite, preparamos y despachamos tu pedido."}
+            </p>
+          )}
           <div className="rounded-md bg-white p-3 text-center">
             <p className="text-sm text-gray-600">{aPagar?.sena ? "Seña" : aPagar?.saldo ? "Saldo" : "Total"} a {p.medio === "transferencia" ? "transferir" : "pagar"}</p>
             <p className="text-3xl font-bold tracking-tight">{formatear(monto, m)}</p>
@@ -222,7 +229,7 @@ export default async function PaginaPedido({ params, searchParams }: Props) {
           {medio?.instrucciones && <div className="whitespace-pre-line rounded-md bg-white p-3 text-sm leading-relaxed">{medio.instrucciones}</div>}
           {p.medio === "transferencia" && wa && (
             <a href={wa} target="_blank" rel="noopener" className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#25D366] px-5 font-semibold text-white hover:brightness-105 sm:w-auto">
-              <IconoWhatsapp clase="h-5 w-5" /> Avisanos por WhatsApp cuando transfieras
+              <IconoWhatsapp clase="h-5 w-5" /> Mandanos el comprobante por WhatsApp
             </a>
           )}
         </section>
