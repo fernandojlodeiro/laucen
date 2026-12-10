@@ -199,7 +199,7 @@ Mercado Pago avisa solo cuando aprueba el pago; puede tardar unos minutos. Si el
 
 Cancelado, Devuelto, Entregado, **En camino** (despachado), **Listo para retirar** / **Listo para enviar** (preparado), **En preparación**, **Pagado**, **Recibido** (a convenir), **Recibido · lo pagás al retirar** (efectivo, retirando en el local), **Recibido · esperamos tu transferencia o tu pago en el local** (un medio de transferencia o efectivo, retirando en el local), **Recibido · esperando tu transferencia** (transferencia con envío) y **Pendiente de pago**.
 
-Con transferencia, la página del pedido dice qué hacer: si retira en el local, «Aguardamos tu transferencia: cuando la hagas, mandanos el comprobante por WhatsApp. Si preferís pagar en efectivo, te esperamos en el local»; si va por envío, que se espera la transferencia y que, apenas se acredite, se prepara y se despacha. El botón verde es «Mandanos el comprobante por WhatsApp».
+Con transferencia, la página del pedido dice qué hacer: si retira en el local, «Aguardamos tu transferencia: cuando la hagas, mandanos el comprobante por WhatsApp. Si preferís pagar en efectivo, te esperamos en el local»; si va por envío, que se espera la transferencia y que, apenas se acredite, se prepara y se despacha. El botón verde es «Mandanos el comprobante por WhatsApp». Las instrucciones que se cargan en el medio de pago se muestran (en la página y en el mail) sólo cuando se retira en el local; con envío no aparecen.
 
 ### Cuentas de los compradores
 

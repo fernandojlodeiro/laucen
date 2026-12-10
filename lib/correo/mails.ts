@@ -42,6 +42,9 @@ type DatosPedido = {
   descuentos: { nombre: string; importe: number }[] | null;
 };
 
+/** Va por transporte (no lo retira en el local): las instrucciones del medio (hablan del efectivo en el local) no van (Fer, 10/12). */
+const conEnvio = (tipo: string | null) => !!tipo && tipo !== "retiro";
+
 async function datosPedido(org: string, pedidoId: number) {
   const p = await una<DatosPedido>(`
     select p.id::int, p.codigo_seguimiento codigo, p.moneda, case when p.moneda = 'USD' then p.total_usd else p.total_ars end total,
@@ -113,7 +116,7 @@ export async function mailPedido(org: string, pedidoId: number, tipo: "pagado" |
       ${pv ? `<p style="background:#F5F3FF;border:1px solid #DDD6FE;border-radius:8px;padding:10px"><b>PREVENTA — llega aprox. el ${escapar(pv.llegada ?? "—")}.</b> Te avisamos apenas llegue${aPagar.sena ? " para que pagues el saldo" : ""}.</p>` : ""}
       ${medio ? `<p>Medio de pago: <b>${escapar(medio.nombre)}</b>.</p>` : ""}
       ${reserva ? `<p>Te guardamos los productos hasta <b>${escapar(reserva)}</b>.</p>` : ""}
-      ${p.medio === "transferencia" ? bloqueTransferencia(aPagar.importe || Number(p.total), p.moneda, cuentasDe(medio?.cuentas), medio?.instrucciones ?? null, marca.color) : ""}
+      ${p.medio === "transferencia" ? bloqueTransferencia(aPagar.importe || Number(p.total), p.moneda, cuentasDe(medio?.cuentas), conEnvio(p.metodo_tipo) ? null : medio?.instrucciones ?? null, marca.color) : ""}
       ${p.metodo ? `<p>Entrega: <b>${escapar(p.metodo)}</b>.</p>` : ""}
       <p>Con el botón de abajo ves lo que compraste, cómo pagarlo y cómo recibirlo. Te vamos a avisar por acá cada novedad.</p>`;
   } else if (tipo === "pago_incompleto") {
@@ -130,14 +133,14 @@ export async function mailPedido(org: string, pedidoId: number, tipo: "pagado" |
     asunto = `Todavía no nos llegó el pago de tu pedido #${p.id}`;
     titulo = "Todavía no nos llegó el pago";
     cuerpo = `<p>${saludo(p.nombre)} todavía no nos llegó el pago de tu pedido <b>#${p.id}</b>. Te seguimos guardando los productos${reserva ? ` hasta <b>${escapar(reserva)}</b>` : ""}.</p>
-      ${p.medio === "transferencia" ? bloqueTransferencia(Number(p.total), p.moneda, cuentasDe(medio?.cuentas), medio?.instrucciones ?? null, marca.color) : ""}
+      ${p.medio === "transferencia" ? bloqueTransferencia(Number(p.total), p.moneda, cuentasDe(medio?.cuentas), conEnvio(p.metodo_tipo) ? null : medio?.instrucciones ?? null, marca.color) : ""}
       <p>Si ya pagaste, respondé este mail con el comprobante. Si necesitás otra forma de pago, escribinos y te ayudamos.</p>`;
   } else if (tipo === "ultimo_dia") {
     const medio = await medioDe();
     asunto = `Hoy es el último día de la reserva de tu pedido #${p.id}`;
     titulo = "Hoy es el último día de tu reserva";
     cuerpo = `<p>${saludo(p.nombre)} hoy es el último día de la reserva de tu pedido <b>#${p.id}</b>. Si no recibimos el pago, mañana se liberan los productos.</p>
-      ${p.medio === "transferencia" ? bloqueTransferencia(Number(p.total), p.moneda, cuentasDe(medio?.cuentas), medio?.instrucciones ?? null, marca.color) : ""}
+      ${p.medio === "transferencia" ? bloqueTransferencia(Number(p.total), p.moneda, cuentasDe(medio?.cuentas), conEnvio(p.metodo_tipo) ? null : medio?.instrucciones ?? null, marca.color) : ""}
       <p>Si ya pagaste, respondé este mail con el comprobante y lo confirmamos enseguida.</p>`;
   } else if (tipo === "reserva_anulada") {
     asunto = `Liberamos la reserva de tu pedido #${p.id}`;

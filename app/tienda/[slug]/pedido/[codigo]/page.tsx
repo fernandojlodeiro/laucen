@@ -226,7 +226,8 @@ export default async function PaginaPedido({ params, searchParams }: Props) {
               ))}
             </div>
           )}
-          {medio?.instrucciones && <div className="whitespace-pre-line rounded-md bg-white p-3 text-sm leading-relaxed">{medio.instrucciones}</div>}
+          {/* Con envío, las instrucciones del medio (hablan del efectivo en el local) no van (Fer, 10/12). */}
+          {medio?.instrucciones && (!p.metodo_tipo || p.metodo_tipo === "retiro") && <div className="whitespace-pre-line rounded-md bg-white p-3 text-sm leading-relaxed">{medio.instrucciones}</div>}
           {p.medio === "transferencia" && wa && (
             <a href={wa} target="_blank" rel="noopener" className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#25D366] px-5 font-semibold text-white hover:brightness-105 sm:w-auto">
               <IconoWhatsapp clase="h-5 w-5" /> Mandanos el comprobante por WhatsApp
