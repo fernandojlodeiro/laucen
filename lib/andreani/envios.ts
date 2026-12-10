@@ -201,7 +201,7 @@ export async function probarAndreani(org: string, cpDestino = "5000"): Promise<s
   if (ok && c.origen.cp) {
     const vol = { cantidad: 1, valor: 10000, anchoCm: c.caja.ancho, altoCm: c.caja.alto, largoCm: c.caja.largo, pesoG: c.pesoStdG };
     const r = await conToken(org, (t) => api.cotizar(t, { cpOrigen: c.origen.cp, cpDestino, sucursalOrigen: c.sucursalOrigen, bultos: [vol], grande: false }));
-    if (r.ok) partes.push(`Caja estándar de ${c.origen.cp} a ${cpDestino}: ${r.datos.map((t) => `${t.nombre || t.codigo} $ ${t.total.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(" · ")}`);
+    if (r.ok) partes.push(`Caja estándar de ${c.origen.cp} a ${cpDestino}: ${[...new Set(r.datos.map((t) => `${t.nombre || t.codigo} $ ${t.total.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`))].join(" · ")}`);
     else { ok = false; partes.push(`No cotizó: ${r.motivo}`); await diagnostico(org, { que: "probar", motivo: r.motivo, crudo: r.crudo }); }
   } else if (ok) partes.push("Falta el código postal de origen para cotizar");
   const texto = partes.join(" — ");
