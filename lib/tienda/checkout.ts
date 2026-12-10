@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { consulta, una, ErrorErp } from "@/lib/erp/base";
 import { crearPedido } from "@/lib/pedidos";
 import { sucursalesOca } from "@/lib/oca/envios";
+import { sucursalesAndreani } from "@/lib/andreani/envios";
 import { cotizar, type LineaCarrito } from "@/lib/tienda/cotizar";
 import { mediosActivos, tipoBase } from "@/lib/tienda/medios";
 import { planesDelCarrito } from "@/lib/tienda/cuotas";
@@ -30,7 +31,7 @@ export type DatosCompra = {
     fiscal?: { calle: string; localidad: string; provincia: string; codigo_postal: string } | null; // calle, localidad y CP pueden venir vacíos
     /** «Prefiero recibir la factura por»: mail y/o WhatsApp (cliente.factura_por_mail / factura_por_whatsapp). */
     facturaPorMail?: boolean; facturaPorWhatsapp?: boolean };
-  entrega: { metodoEnvioId: number; calle?: string | null; numero?: string | null; piso_depto?: string | null; localidad?: string | null; provincia?: string | null; codigo_postal?: string | null; referencia?: string | null; sucursalOca?: string | null };
+  entrega: { metodoEnvioId: number; calle?: string | null; numero?: string | null; piso_depto?: string | null; localidad?: string | null; provincia?: string | null; codigo_postal?: string | null; referencia?: string | null; sucursal?: string | null };
   /** payway_debito: Payway con tarjeta de débito en un pago (el descuento de contado del esquema de cuotas). */
   medio: "mercadopago" | "payway" | "payway_debito" | "transferencia" | "efectivo" | "cuenta_corriente";
   /** Con tarjeta de crédito y el esquema de cuotas prendido: las cuotas elegidas (el interés va al total). */
@@ -74,12 +75,18 @@ export async function comprar(t: Tienda, d: DatosCompra, op: { clienteId?: numbe
     throw new ErrorErp("Completá la dirección de entrega (calle, localidad y provincia).");
   }
   if (cot.envio.sinCp) throw new ErrorErp("Poné tu código postal para calcular el envío.");
-  // OCA a sucursal: la sucursal elegida tiene que ser una de las de ese código postal.
+  // OCA o Andreani a sucursal: la sucursal elegida tiene que ser una de las de ese código postal.
   let sucursalOca: { id: string; nombre: string; direccion: string } | null = null;
+  let sucursalAndreani: { id: string; nombre: string; direccion: string } | null = null;
   if (metodo?.tipo === "oca_sucursal") {
-    const s = (await sucursalesOca(d.entrega.codigo_postal ?? "")).find((x) => x.id === d.entrega.sucursalOca);
+    const s = (await sucursalesOca(d.entrega.codigo_postal ?? "")).find((x) => x.id === d.entrega.sucursal);
     if (!s) throw new ErrorErp("Elegí la sucursal de OCA donde lo retirás.");
     sucursalOca = { id: s.id, nombre: s.nombre, direccion: [s.direccion, s.localidad, s.provincia].filter(Boolean).join(", ") };
+  }
+  if (metodo?.tipo === "andreani_sucursal") {
+    const s = (await sucursalesAndreani(d.entrega.codigo_postal ?? "", org)).find((x) => x.id === d.entrega.sucursal);
+    if (!s) throw new ErrorErp("Elegí la sucursal de Andreani donde lo retirás.");
+    sucursalAndreani = { id: s.id, nombre: s.nombre, direccion: [s.direccion, s.localidad, s.provincia].filter(Boolean).join(", ") };
   }
 
   // Preventa: nunca dos órdenes en una compra; mezclado con productos en stock, dos pedidos que se pagan juntos.
@@ -122,7 +129,7 @@ export async function comprar(t: Tienda, d: DatosCompra, op: { clienteId?: numbe
     metodo_envio_id: cot.envio.metodoId,
     envio: { metodo: cot.envio.nombre, a_convenir: cot.envio.aConvenir, bonificado: cot.envio.bonificado, direccion: metodo?.tipo === "retiro" ? null : {
       calle: d.entrega.calle, numero: d.entrega.numero, piso_depto: d.entrega.piso_depto, localidad: d.entrega.localidad,
-      provincia: d.entrega.provincia, codigo_postal: d.entrega.codigo_postal, referencia: d.entrega.referencia }, sucursal_oca: sucursalOca },
+      provincia: d.entrega.provincia, codigo_postal: d.entrega.codigo_postal, referencia: d.entrega.referencia }, sucursal_oca: sucursalOca, sucursal_andreani: sucursalAndreani },
     notas: d.notas?.trim() || null,
     // medio: el de medio_pago (payway_debito → payway, con debito: true); cuotas: las elegidas con el esquema de cuotas (el pago las respeta).
     // contacto: quién compró y cómo ubicarlo EN ESTA compra. El cliente puede ser una empresa ya cargada

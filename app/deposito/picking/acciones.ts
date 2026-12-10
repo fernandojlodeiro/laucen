@@ -97,7 +97,7 @@ export async function accionPreparado(fd: FormData) {
 export type PedidoEscaneado = {
   ok: true; id: number; cliente: string | null; unidades: number; preparado: boolean; enEspera: boolean;
   /** Todos los pedidos de esa etiqueta (un carrito de ML lleva una sola) y de quién es la etiqueta. */
-  ids: number[]; etiqueta: "ml" | "oca" | null;
+  ids: number[]; etiqueta: "ml" | "oca" | "andreani" | null;
 } | { ok: false; mensaje: string };
 
 /** El código de barras de la etiqueta (ML u OCA): qué pedido es (la pantalla pregunta antes de cerrarlo). */

@@ -38,7 +38,7 @@ const PAGINA: Record<TamHoja, [number, number]> = { "10x15": [100 * MM, 150 * MM
 
 export const LOGISTICA_TEXTO: Record<string, string> = {
   fulfillment: "Full", self_service: "Flex", cross_docking: "Colecta", xd_drop_off: "Colecta",
-  drop_off: "Despacho en correo", custom: "A convenir", not_specified: "A convenir", oca: "OCA",
+  drop_off: "Despacho en correo", custom: "A convenir", not_specified: "A convenir", oca: "OCA", andreani: "Andreani",
 };
 
 export type LineaHoja = {
@@ -51,6 +51,8 @@ export type EtiquetaHoja =
   | { tipo: "ml"; canalId: number; envioExterno: string }
   /** La de OCA (Fer, 6/10): el envío ya dado de alta en OCA; el PDF lo baja OCA. */
   | { tipo: "oca"; envioId: number }
+  /** La de Andreani (orden #1200): el envío dado de alta (y pagado) en Andreani; el PDF lo baja Andreani. */
+  | { tipo: "andreani"; envioId: number }
   | { tipo: "propia"; retiro: boolean; metodo: string | null; receptor: string | null; direccion: string[]; telefono: string | null; referencia: string | null };
 
 export type DatosHoja = {
@@ -143,9 +145,11 @@ export async function datosHojas(org: string, pedidoIds: number[]): Promise<Dato
     const ml = p.e_id_externo && p.e_canal && p.logistica !== "fulfillment";
     const dirPropia = env.direccion ?? null;
     const oca = p.logistica === "oca" && p.e_envio_id && p.e_estado !== "cancelled";
+    const andreani = p.logistica === "andreani" && p.e_envio_id && p.e_estado !== "cancelled";
     const etiqueta: EtiquetaHoja = ml
       ? { tipo: "ml", canalId: p.e_canal!, envioExterno: p.e_id_externo! }
       : oca ? { tipo: "oca", envioId: p.e_envio_id! }
+      : andreani ? { tipo: "andreani", envioId: p.e_envio_id! }
       : {
           tipo: "propia", retiro: !dirPropia || !textoDireccion(dirPropia).length, metodo: env.metodo ?? null,
           receptor: (typeof dirPropia?.receptor === "string" && dirPropia.receptor) || p.cliente,
@@ -699,7 +703,7 @@ async function paginaUnica(l: Lienzo, d: DatosHoja, etiqueta: { ml: PDFEmbeddedP
   let ancho: number, alto: number;
   if ("ml" in etiqueta) ({ ancho, alto } = pegarEtiqueta(p, etiqueta.ml, m, arriba, 100 * MM, 160 * MM));
   else if ("propia" in etiqueta) { ancho = 100 * MM; alto = 150 * MM; await etiquetaPropia(l, p, m, arriba - alto, d, etiqueta.propia); }
-  else { ancho = 95 * MM; alto = 90 * MM; aviso(l, p, m, arriba, ancho, alto, d.etiqueta.tipo === "oca" ? "Falta la etiqueta de OCA" : "Falta la etiqueta de Mercado Libre", etiqueta.aviso); }
+  else { ancho = 95 * MM; alto = 90 * MM; aviso(l, p, m, arriba, ancho, alto, d.etiqueta.tipo === "oca" ? "Falta la etiqueta de OCA" : d.etiqueta.tipo === "andreani" ? "Falta la etiqueta de Andreani" : "Falta la etiqueta de Mercado Libre", etiqueta.aviso); }
   const x = m + ancho + 16;
   const piso = arriba - Math.max(alto, 120 * MM);
   const enc = await encabezadoAlCostado(l, p, d, x, arriba, w - m - x, piso);
@@ -712,7 +716,7 @@ async function paginaUnica(l: Lienzo, d: DatosHoja, etiqueta: { ml: PDFEmbeddedP
  *  "etiqueta-propia:<pedido>", "aviso:<pedido>", "hoja:<pedido>", y en A4
  *  "etiqueta-ml+hoja:<pedido>", "etiqueta-propia+hoja:<pedido>",
  *  "aviso+hoja:<pedido>"), para los tests y el registro. */
-export async function armarPdf(hojas: DatosHoja[], o: { tam: TamHoja; bajarEtiquetaMl: BajarEtiquetaMl; bajarEtiquetaOca?: BajarEtiquetaOca; soloEtiqueta?: boolean; membrete?: Membrete | null }): Promise<{ pdf: Uint8Array; paginas: string[]; sinEtiqueta: number[] }> {
+export async function armarPdf(hojas: DatosHoja[], o: { tam: TamHoja; bajarEtiquetaMl: BajarEtiquetaMl; bajarEtiquetaOca?: BajarEtiquetaOca; bajarEtiquetaAndreani?: BajarEtiquetaOca; soloEtiqueta?: boolean; membrete?: Membrete | null }): Promise<{ pdf: Uint8Array; paginas: string[]; sinEtiqueta: number[] }> {
   const doc = await PDFDocument.create();
   doc.setTitle("Etiquetas, remitos y hojas de preparación");
   const l: Lienzo = { doc, f: await doc.embedFont(StandardFonts.Helvetica), fb: await doc.embedFont(StandardFonts.HelveticaBold), tam: o.tam };
@@ -725,11 +729,12 @@ export async function armarPdf(hojas: DatosHoja[], o: { tam: TamHoja; bajarEtiqu
     let unica: Parameters<typeof paginaUnica>[2];
     let tipo: string;
     let sinEtiquetaPropia = false;
-    if (d.etiqueta.tipo === "ml" || d.etiqueta.tipo === "oca") {
-      const deOca = d.etiqueta.tipo === "oca";
-      const quien = deOca ? "OCA" : "Mercado Libre";
+    if (d.etiqueta.tipo === "ml" || d.etiqueta.tipo === "oca" || d.etiqueta.tipo === "andreani") {
+      const deOca = d.etiqueta.tipo !== "ml";
+      const quien = d.etiqueta.tipo === "oca" ? "OCA" : d.etiqueta.tipo === "andreani" ? "Andreani" : "Mercado Libre";
+      const bajar = d.etiqueta.tipo === "oca" ? o.bajarEtiquetaOca : d.etiqueta.tipo === "andreani" ? o.bajarEtiquetaAndreani : undefined;
       const r = d.etiqueta.tipo === "ml" ? await o.bajarEtiquetaMl(d.etiqueta.canalId, d.etiqueta.envioExterno)
-        : o.bajarEtiquetaOca ? await o.bajarEtiquetaOca(d.etiqueta.envioId) : { ok: false as const, motivo: "No se pudo bajar la etiqueta de OCA." };
+        : bajar ? await bajar(d.etiqueta.envioId) : { ok: false as const, motivo: `No se pudo bajar la etiqueta de ${quien}.` };
       let ml: PDFEmbeddedPage[] = [];
       if (r.ok) {
         try { ml = await etiquetasMl(l, r.pdf); } catch { ml = []; }

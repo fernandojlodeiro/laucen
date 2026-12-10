@@ -1,7 +1,8 @@
 // Métodos de envío de la tienda (valen para todas las tiendas de la
 // organización): retiro en el local, tarifa fija, por provincia, a convenir,
 // OCA a domicilio y a sucursal (cotizan con la cuenta de OCA, que se carga en
-// /config/envios/oca). Andreani se ve deshabilitado hasta que exista su conexión.
+// /config/envios/oca) y Andreani a domicilio y a sucursal (con la cuenta PyME de
+// Andreani, /config/envios/andreani).
 
 import Link from "next/link";
 import { consulta } from "@/lib/erp/base";
@@ -31,11 +32,11 @@ type Metodo = {
   plazo: string | null; instrucciones: string | null; orden: number; seguimiento: Seguimiento;
 };
 
-/** "¿Cómo se sigue el envío?" (Fer, 7/10). Automático sólo vale para OCA (el servidor lo controla). */
+/** "¿Cómo se sigue el envío?" (Fer, 7/10). Automático sólo vale para OCA y Andreani (el servidor lo controla). */
 function SelectorSeguimiento({ valor }: { valor?: Seguimiento }) {
   return (
     <select name="seguimiento" defaultValue={valor ?? ""} className={`${CAMPO} w-full`}>
-      {!valor && <option value="">Según el tipo (OCA automático, el resto manual)</option>}
+      {!valor && <option value="">Según el tipo (OCA y Andreani automático, el resto manual)</option>}
       {Object.entries(SEGUIMIENTOS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
     </select>
   );
@@ -55,6 +56,7 @@ function costoTexto(m: Metodo) {
   if (m.tipo === "retiro") return "Sin cargo";
   if (m.tipo === "a_convenir") return "A convenir";
   if (m.tipo === "oca" || m.tipo === "oca_sucursal") return m.costo ? `Lo de OCA + ${pesos(m.costo)}` : "Lo que cotiza OCA";
+  if (m.tipo === "andreani" || m.tipo === "andreani_sucursal") return m.costo ? `Lo de Andreani + ${pesos(m.costo)}` : "Lo que cotiza Andreani";
   if (m.tipo === "por_provincia") {
     const provs = Object.keys(m.tarifas ?? {}).filter((k) => k !== "*").length;
     const resto = m.tarifas?.["*"] ?? m.costo;
@@ -80,7 +82,7 @@ export default async function MetodosEnvio({ searchParams }: { searchParams: Pro
   }), sp);
 
   return (
-    <Pantalla acciones={<><Link href="/config/envios/oca" className={SUAVE}>Cuenta de OCA</Link><AccionesExcel lista={LISTA_METODOS_ENVIO} org={s.org.id} /><BotonNuevo texto="Nuevo método de envío" /></>} titulo="Métodos de envío" subtitulo="Cómo le llega el pedido al comprador de la tienda web. Importes en pesos." ancho="max-w-6xl">
+    <Pantalla acciones={<><Link href="/config/envios/oca" className={SUAVE}>Cuenta de OCA</Link><Link href="/config/envios/andreani" className={SUAVE}>Cuenta de Andreani</Link><AccionesExcel lista={LISTA_METODOS_ENVIO} org={s.org.id} /><BotonNuevo texto="Nuevo método de envío" /></>} titulo="Métodos de envío" subtitulo="Cómo le llega el pedido al comprador de la tienda web. Importes en pesos." ancho="max-w-6xl">
       <Avisos sp={sp} />
       <AltaNueva texto="Nuevo método de envío" sinBoton>
         <form action={accionCrearEnvio} className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
@@ -171,7 +173,7 @@ export default async function MetodosEnvio({ searchParams }: { searchParams: Pro
         </table>
       </div>
       <Paginado total={metodos.length} />
-      <p className="text-[11px] text-[#5C6B76] mt-1">Nace apagado. &quot;Por provincia&quot; se abre para cargar la tarifa de cada provincia. En los de OCA, el costo lo calcula OCA con el peso y las medidas del carrito; &quot;Costo $&quot; se le suma (embalaje, por ejemplo).</p>
+      <p className="text-[11px] text-[#5C6B76] mt-1">Nace apagado. &quot;Por provincia&quot; se abre para cargar la tarifa de cada provincia. En los de OCA y Andreani, el costo lo calcula el transportista con el peso y las medidas del carrito; &quot;Costo $&quot; se le suma (embalaje, por ejemplo).</p>
     </Pantalla>
   );
 }

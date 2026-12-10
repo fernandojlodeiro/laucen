@@ -6,6 +6,7 @@
 
 import { controlarBot } from "@/lib/tienda/antibot";
 import { sucursalesOca } from "@/lib/oca/envios";
+import { sucursalesAndreani } from "@/lib/andreani/envios";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { COOKIE_EVENTOS, etiquetasDelHost, idCatalogo, type Evento } from "@/lib/tienda/publicidad";
@@ -24,6 +25,7 @@ import { preferenciaNueva } from "./pagos";
 import { cambiarFormaDePago } from "@/lib/tienda/cambiar-medio";
 import { metodosEnvio, resumir, type Eleccion, type Resumen } from "./resumen";
 import { sinDireccion, CONDICIONES_IVA } from "./comun";
+import { esASucursal } from "@/app/config/envios/comun";
 
 async function tiendaDe(fd: FormData | string): Promise<Tienda> {
   return cargarTienda(typeof fd === "string" ? fd : String(fd.get("slug") ?? ""));
@@ -122,11 +124,12 @@ export async function cotizarAccion(slug: string, e: Eleccion): Promise<{ resume
   }
 }
 
-/** Las sucursales de OCA que entregan paquetes en ese código postal (para "OCA a sucursal"). */
-export async function sucursalesOcaAccion(slug: string, cp: string): Promise<{ id: string; texto: string }[]> {
+/** Las sucursales de ese código postal donde se retira (para "OCA a sucursal" y "Andreani a sucursal"). */
+export async function sucursalesAccion(slug: string, cp: string, tipo: string): Promise<{ id: string; texto: string }[]> {
   try {
     const t = await tiendaDe(slug);
-    const lista = await sucursalesOca(String(cp ?? "").slice(0, 10), t.organizacionId);
+    const c = String(cp ?? "").slice(0, 10);
+    const lista = tipo === "andreani_sucursal" ? await sucursalesAndreani(c, t.organizacionId) : await sucursalesOca(c, t.organizacionId);
     return lista.map((x) => ({ id: x.id, texto: [x.nombre, [x.direccion, x.localidad].filter(Boolean).join(", ")].filter(Boolean).join(" — ") }));
   } catch {
     return [];
@@ -178,7 +181,7 @@ export async function confirmarCompra(fd: FormData): Promise<{ ir: string } | { 
         piso_depto: conDireccion ? texto(fd, "piso_depto") : null, localidad: conDireccion ? texto(fd, "localidad") : null,
         provincia: conDireccion ? texto(fd, "provincia") : null, codigo_postal: conDireccion ? texto(fd, "codigo_postal") : null,
         referencia: conDireccion ? texto(fd, "referencia") : null,
-        sucursalOca: metodo.tipo === "oca_sucursal" ? texto(fd, "sucursal_oca") : null,
+        sucursal: esASucursal(metodo.tipo) ? texto(fd, "sucursal") : null,
       },
       medio,
       cuotas: Math.min(24, Math.max(1, Math.trunc(Number(fd.get("cuotas"))) || 1)),

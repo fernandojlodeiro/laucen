@@ -121,12 +121,15 @@ export async function importeAPagar(org: string, pedidoId: number): Promise<{ im
   return { importe: Math.round((r.total - r.cobrado + r.juntos) * 100) / 100, sena: false, saldo: r.cobrado > 0 };
 }
 
-/** Si va por OCA, el envío se da de alta solo (lib/oca/envios.ts, altaOcaAutomatica): después de contestar, porque
+/** Si va por OCA o Andreani, el envío se da de alta solo (lib/oca/envios.ts, altaOcaAutomatica): después de contestar, porque
  *  OCA puede tardar; fuera de un pedido web (el reintento de los comprobantes, un proceso suelto), en el momento. */
 async function altaOcaAlPagar(org: string, pedidoId: number) {
   const alta = async () => {
     const { altaOcaAutomatica } = await import("@/lib/oca/envios");
     await altaOcaAutomatica(org, pedidoId).catch((e) => console.error("[oca] alta al pagar", pedidoId, e));
+    // Lo mismo si va por Andreani (lib/andreani/envios.ts, altaAndreaniAutomatica): cada una mira el método del pedido.
+    const { altaAndreaniAutomatica } = await import("@/lib/andreani/envios");
+    await altaAndreaniAutomatica(org, pedidoId).catch((e) => console.error("[andreani] alta al pagar", pedidoId, e));
   };
   try { after(alta); } catch { await alta(); }
 }

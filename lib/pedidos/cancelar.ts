@@ -3,7 +3,8 @@
 // crédito?"), en este orden:
 //   1. el pedido pasa a cancelado (libera la reserva: el stock vuelve y las
 //      publicaciones de ML se reactivan solas);
-//   2. si tiene un envío de OCA que todavía no salió, se anula en OCA;
+//   2. si tiene un envío de OCA que todavía no salió, se anula en OCA; uno de Andreani, se anula en Laucen
+//      (la API de las cuentas PyME no anula: si ya se pagó, se anula también en el portal de Andreani);
 //   3. si se pagó con Payway, se le pide a Payway la devolución total. Es la
 //      misma operación para los dos casos: si es en el día (antes del cierre
 //      de lote) Payway la toma como ANULACIÓN; si es de otro día, como
@@ -15,6 +16,7 @@
 import { consulta, una, ErrorErp } from "@/lib/erp/base";
 import { cambiarEstado } from "@/lib/pedidos";
 import { anularOca, envioOcaDe } from "@/lib/oca/envios";
+import { anularAndreani, envioAndreaniDe } from "@/lib/andreani/envios";
 import { devolver } from "@/lib/tienda/pagos/payway";
 import { prepararNotaCredito, emitir } from "@/lib/arca/facturar";
 
@@ -22,6 +24,7 @@ const fechaAr = (d: Date | string) => new Intl.DateTimeFormat("en-CA", { timeZon
 
 export type QueArrastra = {
   oca: { envioId: number; tracking: string | null; anulable: boolean } | null;
+  andreani?: { envioId: number; tracking: string | null; anulable: boolean } | null;
   payway: { pagoId: number; idExterno: string; importe: number; mismoDia: boolean } | null;
   factura: { id: number; texto: string } | null;
 };
@@ -29,6 +32,7 @@ export type QueArrastra = {
 /** Lo que va a pasar al cancelar (para mostrarlo en las preguntas). */
 export async function queArrastraCancelar(org: string, pedidoId: number): Promise<QueArrastra> {
   const oca = await envioOcaDe(org, pedidoId);
+  const andreani = await envioAndreaniDe(org, pedidoId);
   const pw = await una<{ id: number; id_externo: string; importe_ars: string; creado_ts: Date }>(`
     select id::int, id_externo, importe_ars, creado_ts from pago
      where organizacion_id = $1 and pedido_id = $2 and medio = 'payway' and estado = 'aprobado' and id_externo is not null
@@ -41,6 +45,7 @@ export async function queArrastraCancelar(org: string, pedidoId: number): Promis
   const letra = (t: number) => ({ 1: "A", 6: "B", 11: "C" } as Record<number, string>)[t] ?? "";
   return {
     oca: oca ? { envioId: oca.id, tracking: oca.tracking, anulable: oca.estado === "ready_to_ship" && !oca.datos.en_camino } : null,
+    andreani: andreani ? { envioId: andreani.id, tracking: andreani.tracking, anulable: andreani.estado === "ready_to_ship" && !andreani.datos.en_camino } : null,
     payway: pw ? { pagoId: pw.id, idExterno: pw.id_externo, importe: Number(pw.importe_ars), mismoDia: fechaAr(pw.creado_ts) === fechaAr(new Date()) } : null,
     factura: f ? { id: f.id, texto: `Factura ${letra(f.tipo_cbte)} ${String(f.punto_venta).padStart(5, "0")}-${String(f.numero ?? "").padStart(8, "0")}` } : null,
   };
@@ -49,8 +54,8 @@ export async function queArrastraCancelar(org: string, pedidoId: number): Promis
 /** Ya salió (Fer, 6/10): un pedido despachado, o con el envío de OCA ya en camino aunque el pedido
  *  todavía no lo diga, no se cancela (ni se devuelve el pago ni se anula la factura): si vuelve, va
  *  por la devolución. null si se puede cancelar. */
-export function motivoNoCancelable(estado: string, q: Pick<QueArrastra, "oca">): string | null {
-  if (estado === "despachado" || (q.oca && !q.oca.anulable)) return "Ya salió: no se cancela. Si la mercadería vuelve, hacé la devolución.";
+export function motivoNoCancelable(estado: string, q: Pick<QueArrastra, "oca" | "andreani">): string | null {
+  if (estado === "despachado" || (q.oca && !q.oca.anulable) || (q.andreani && !q.andreani.anulable)) return "Ya salió: no se cancela. Si la mercadería vuelve, hacé la devolución.";
   return null;
 }
 
@@ -71,6 +76,10 @@ export async function cancelarPedido(org: string, pedidoId: number, usuarioId: s
   if (q.oca?.anulable) {
     try { await anularOca(org, q.oca.envioId); hecho.push(`envío de OCA ${q.oca.tracking ?? ""} anulado`.trim()); }
     catch (e) { fallo.push(`OCA: ${motivo(e)}`); }
+  }
+  if (q.andreani?.anulable) {
+    try { hecho.push(await anularAndreani(org, q.andreani.envioId)); }
+    catch (e) { fallo.push(`Andreani: ${motivo(e)}`); }
   }
 
   if (q.payway) {

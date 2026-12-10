@@ -11,7 +11,8 @@ import { preconnect, preload } from "react-dom";
 import type { Medio } from "@/lib/tienda/checkout";
 import type { MetodoEnvio, Resumen } from "../resumen";
 import { CONDICIONES_IVA, PROVINCIAS, precio, sinDireccion } from "../comun";
-import { confirmarCompra, cotizarAccion, sucursalesOcaAccion } from "../acciones";
+import { confirmarCompra, cotizarAccion, sucursalesAccion } from "../acciones";
+import { esASucursal, transportistaDe, NOMBRE_TRANSPORTISTA } from "@/app/config/envios/comun";
 import Antibot from "../Antibot";
 
 export type Precarga = Partial<Record<"nombre" | "email" | "telefono" | "documento" | "razon_social" | "condicion_iva" | "calle" | "numero" | "piso_depto" | "localidad" | "provincia" | "codigo_postal", string>>;
@@ -96,15 +97,18 @@ export default function Checkout({ slug, medios, metodos, inicial, precarga, ele
   const elegido = metodos.find((m) => m.id === metodo);
   const conDireccion = !!elegido && !sinDireccion(elegido.tipo);
   const m = resumen.moneda;
-  const aSucursal = elegido?.tipo === "oca_sucursal";
+  const aSucursal = esASucursal(elegido?.tipo);
+  const tipoElegido = elegido?.tipo ?? "";
+  const transportista = transportistaDe(tipoElegido);
 
-  // OCA a sucursal: las sucursales del código postal.
+  // OCA o Andreani a sucursal: las sucursales del código postal.
   useEffect(() => {
     if (!aSucursal || cp.replace(/\D/g, "").length < 4) { setSucursales(null); return; }
     let vivo = true;
-    sucursalesOcaAccion(slug, cp).then((l) => { if (vivo) setSucursales(l); }).catch(() => { if (vivo) setSucursales([]); });
+    setSucursales(null);
+    sucursalesAccion(slug, cp, tipoElegido).then((l) => { if (vivo) setSucursales(l); }).catch(() => { if (vivo) setSucursales([]); });
     return () => { vivo = false; };
-  }, [aSucursal, cp, slug]);
+  }, [aSucursal, cp, slug, tipoElegido]);
 
   function recotizar(cambio: Partial<{ metodoEnvioId: number | null; medio: string | null; provincia: string; codigoPostal: string; cuotas: number }>) {
     const e = { metodoEnvioId: metodo, medio, provincia, codigoPostal: cp, cuotas, ...cambio };
@@ -146,8 +150,7 @@ export default function Checkout({ slug, medios, metodos, inicial, precarga, ele
 
   const costoMetodo = (id: number, tipo: string) => {
     const c = resumen.costos[id];
-    const esOca = tipo === "oca" || tipo === "oca_sucursal";
-    if (!c) return tipo === "por_provincia" && !provincia ? "Según provincia" : esOca ? "Según código postal" : "—";
+    if (!c) return tipo === "por_provincia" && !provincia ? "Según provincia" : transportistaDe(tipo) ? "Según código postal" : "—";
     if (c.sinCp) return "Según código postal";
     if (c.aConvenir) return "A convenir";
     if (c.costo === 0) return "Gratis";
@@ -281,8 +284,8 @@ export default function Checkout({ slug, medios, metodos, inicial, precarga, ele
               </div>
               {aSucursal && (
                 <div>
-                  <label htmlFor="f-sucursal_oca" className={ETIQUETA}><span>Sucursal de OCA donde lo retirás</span><Obligatorio /></label>
-                  <select id="f-sucursal_oca" name="sucursal_oca" required className={CAMPO} defaultValue="">
+                  <label htmlFor="f-sucursal" className={ETIQUETA}><span>Sucursal de {transportista ? NOMBRE_TRANSPORTISTA[transportista] : ""} donde lo retirás</span><Obligatorio /></label>
+                  <select key={tipoElegido} id="f-sucursal" name="sucursal" required className={CAMPO} defaultValue="">
                     <option value="" disabled>{cp.replace(/\D/g, "").length < 4 ? "Poné tu código postal" : sucursales == null ? "Buscando sucursales…" : sucursales.length ? "Elegí la sucursal…" : "No hay sucursales para ese código postal"}</option>
                     {(sucursales ?? []).map((x) => <option key={x.id} value={x.id}>{x.texto}</option>)}
                   </select>

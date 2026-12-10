@@ -37,7 +37,7 @@ export async function tiendaParaPedido(org: string, pedidoId: number | null): Pr
 
 type DatosPedido = {
   id: number; codigo: string | null; moneda: Moneda; total: string; email: string | null; nombre: string | null; medio: string | null;
-  metodo: string | null; metodo_tipo: string | null; costo_envio: string; envio: { direccion?: Record<string, string | null> | null; sucursal_oca?: { nombre: string; direccion: string } | null } | null;
+  metodo: string | null; metodo_tipo: string | null; costo_envio: string; envio: { direccion?: Record<string, string | null> | null; sucursal_oca?: { nombre: string; direccion: string } | null; sucursal_andreani?: { nombre: string; direccion: string } | null } | null;
   /** Los descuentos del carrito de la tienda, con su nombre y % («Descuento del 10 % por pagar con Transferencia»). */
   descuentos: { nombre: string; importe: number }[] | null;
 };
@@ -156,7 +156,7 @@ export async function mailPedido(org: string, pedidoId: number, tipo: "pagado" |
     cuerpo = `<p>${saludo(p.nombre)} despachamos tu pedido <b>#${p.id}</b>${p.metodo ? ` (${escapar(p.metodo)})` : ""}.</p>
       ${nota ? `<p>${escapar(nota)}</p>` : ""}<p>En el link de abajo podés seguirlo.</p>`;
   } else {
-    const suc = p.envio?.sucursal_oca;
+    const suc = p.envio?.sucursal_oca ?? p.envio?.sucursal_andreani;
     asunto = `Tu pedido #${p.id} está listo para retirar`;
     titulo = "¡Tu pedido está listo para retirar!";
     cuerpo = `<p>${saludo(p.nombre)} tu pedido <b>#${p.id}</b> ya está listo${p.metodo ? ` para retirar en <b>${escapar(p.metodo)}</b>` : ""}.</p>

@@ -59,7 +59,7 @@ Arriba a la derecha, **"Cuenta de OCA"**, **"Descargar Excel"** y **"Nuevo méto
 
 Columnas (se ordenan tocando el título; de entrada por **Orden**): **Nombre**, **Tipo**, **Activo** (un interruptor Sí/No), **Costo** ("Sin cargo" para retiro, "A convenir", "N provincias · resto $ …" para por provincia, o el importe), **Gratis desde** ("Nunca", el importe, o "—" para retiro y a convenir), **Plazo**, **Instrucciones**, **Seguimiento** ("Automático" o "Manual"), **Orden**, y el lápiz y el tacho ("¿Borrar?").
 
-Tipos: **Retiro en el local**, **Tarifa fija**, **Por provincia**, **A convenir**, **OCA a domicilio** y **OCA a sucursal** (cotizan con la cuenta de OCA: botón **"Cuenta de OCA"** arriba a la derecha, ver [OCA](/config/envios/oca)); **Andreani (próximamente)** se ve deshabilitado. En los de OCA, la columna Costo dice "Lo que cotiza OCA" (o "Lo de OCA + $ …" si tiene Costo $).
+Tipos: **Retiro en el local**, **Tarifa fija**, **Por provincia**, **A convenir**, **OCA a domicilio** y **OCA a sucursal** (cotizan con la cuenta de OCA: botón **"Cuenta de OCA"** arriba a la derecha, ver [OCA](/config/envios/oca)), **Andreani a domicilio** y **Andreani a sucursal** (cotizan con la cuenta de Andreani: botón **"Cuenta de Andreani"**, ver [Andreani](/config/envios/andreani)). En los de OCA, la columna Costo dice "Lo que cotiza OCA" (o "Lo de OCA + $ …" si tiene Costo $); en los de Andreani, lo mismo con Andreani.
 
 Al editar una fila (lápiz): Nombre, Tipo, **Costo $**, **Gratis desde $** (vacío = "nunca"), **Plazo**, **Instrucciones**, **Orden**, **"Seguimiento del envío"**, y el desplegable **"Tarifas por provincia (para el tipo "Por provincia")"** con un campo por cada una de las 24 provincias y **"Resto del país"**. Botones **"Guardar"** y **"Cancelar"**.
 
@@ -216,6 +216,7 @@ Para un recargo, poné el número en negativo (ej. -10 = 10 % más caro).
 - **Gratis desde $**: si el total de los productos (después de descuentos de reglas y del medio de pago) llega a ese importe, el envío es gratis. Vacío = nunca. Una regla comercial de "envío bonificado" también lo deja gratis.
 - **Retiro y A convenir no piden dirección** en el checkout; los demás exigen calle, localidad y provincia.
 - **OCA a domicilio / a sucursal**: lo que cotiza OCA con el código postal del comprador y el peso y las medidas del carrito, más el **Costo $** si tiene. Ver [OCA](/config/envios/oca).
+- **Andreani a domicilio / a sucursal**: lo mismo, con lo que cotiza Andreani. Ver [Andreani](/config/envios/andreani).
 - **Andreani**: "próximamente": no se puede elegir ni prender.
 - Los importes son en pesos y no pueden ser negativos.
 - La tienda anuncia "Envío gratis desde $ …" (y la pastilla "Llega gratis" en cada producto que llega) con el menor "Gratis desde" de los métodos de tarifa fija, por provincia u OCA (a domicilio o a sucursal) activos (o "Envío gratis" si una tarifa fija cuesta 0). Sólo si la tienda vende en pesos.
@@ -231,6 +232,7 @@ Para un recargo, poné el número en negativo (ej. -10 = 10 % más caro).
   - **Payway**: paga con tarjeta en la página del pedido; si se aprueba, el pedido queda pagado. **La marca de la tarjeta no se elige**: al escribir el número se reconoce sola (Visa, Mastercard, Cabal, American Express o Naranja, y si es de crédito o de débito) y aparece en "Tarjeta". Si la tarjeta no sirve para la forma de pago elegida (por ejemplo, una de crédito cuando se eligió **Tarjeta de débito**, con descuento), lo dice ahí mismo y no deja pagar hasta usar otra tarjeta o cambiar la forma de pago. Si no se puede saber si es de crédito o de débito, se elige entre las dos. Si igual Payway la rechaza porque la tarjeta no corresponde a la marca, el cartel lo dice así ("la tarjeta no corresponde a la marca o al tipo elegido").
   - **Transferencia**: el pedido queda pendiente de pago hasta que se confirma: a mano en el pedido, o solo cuando el comprador manda el comprobante (por WhatsApp o lo sube el equipo) y la transferencia aparece en la cuenta de Mercado Pago del canal.
   - **Envío por OCA**: cuando el pedido queda pagado (con cualquier medio), el envío se da de alta solo en OCA (ver [OCA](/config/envios/oca)).
+  - **Envío por Andreani**: igual, se da de alta solo en Andreani; después se paga en el portal de Andreani PyMEs (ver [Andreani](/config/envios/andreani)).
   - **Efectivo**: el pedido queda «A cobrar»: reserva el stock ya y entra en picking sin esperar el pago; el cobro se confirma al entregarlo.
   - **Cuenta corriente / a convenir**: sólo lo ven y usan los clientes con cuenta en la tienda marcados con cuenta corriente en su ficha. El pedido queda "a convenir" y también reserva el stock y entra en picking enseguida.
 
@@ -264,7 +266,7 @@ Falta el permiso «Configurar dominios de la tienda» en tu rol.
 Porque la tienda tiene logo propio; si lo borrás, usa el de [Empresa](/config/empresa).
 
 **¿OCA y Andreani funcionan?**
-OCA sí: se conecta en [OCA](/config/envios/oca). Andreani todavía no: figura como "próximamente".
+Sí: OCA se conecta en [OCA](/config/envios/oca) y Andreani en [Andreani](/config/envios/andreani).
 
 **Cambié un precio y la tienda sigue mostrando el viejo en el listado.**
 El listado se actualiza cada minuto; en la ficha del producto ya se ve el nuevo.

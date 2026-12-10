@@ -50,7 +50,7 @@ export default function CerrarPorCodigo({ lote }: { lote: number }) {
         <div className="rounded-xl border-2 border-[#16577F] bg-white p-3 flex flex-wrap items-center gap-3">
           <div className="flex-1 min-w-0">
             <div className="text-3xl font-black text-[#16577F] leading-tight">{pregunta.ids.map((i) => `#${i}`).join(" + ")}</div>
-            <div className="text-sm truncate">{pregunta.cliente ?? "Sin cliente"} · {pregunta.unidades} unidad{pregunta.unidades === 1 ? "" : "es"}{pregunta.etiqueta ? ` · etiqueta de ${pregunta.etiqueta === "oca" ? "OCA" : "Mercado Libre"}` : " · sin etiqueta de transportista"}</div>
+            <div className="text-sm truncate">{pregunta.cliente ?? "Sin cliente"} · {pregunta.unidades} unidad{pregunta.unidades === 1 ? "" : "es"}{pregunta.etiqueta ? ` · etiqueta de ${pregunta.etiqueta === "oca" ? "OCA" : pregunta.etiqueta === "andreani" ? "Andreani" : "Mercado Libre"}` : " · sin etiqueta de transportista"}</div>
             <div className="text-xs text-[#5C6B76]">{pregunta.ids.length > 1 ? "Carrito: van todos en este paquete. " : ""}¿Marcar preparado? (o escaneá la etiqueta otra vez)</div>
           </div>
           <button type="button" disabled={mandando} onClick={() => confirmar(pregunta)} className={`${VERDE} text-base px-5 py-3 disabled:opacity-60`}>Sí</button>

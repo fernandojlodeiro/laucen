@@ -10,6 +10,7 @@
 // carrito y el checkout NO usan esa copia: cotizan en vivo.
 
 import { sqlPublicadoEnWeb } from "@/lib/catalogo/web";
+import { transportistaDe } from "@/app/config/envios/comun";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { after } from "next/server";
@@ -298,19 +299,19 @@ export type InfoEnvio = {
   retiro: { nombre: string; plazo: string | null } | null;
 };
 
-/** Lo que dicen los métodos de envío activos de la tienda (sin Andreani, que todavía no cotiza; OCA cuenta como envío a domicilio, sin costo fijo). */
+/** Lo que dicen los métodos de envío activos de la tienda (OCA y Andreani cuentan como envío a domicilio, sin costo fijo). */
 export const envioDe = cache(async (t: Tienda): Promise<InfoEnvio> => {
   const ms = await consulta<{ tipo: string; nombre: string; plazo: string | null; costo_ars: string; gratis_desde_ars: string | null }>(`
     select tipo, nombre, plazo, costo_ars, gratis_desde_ars from metodo_envio
-     where organizacion_id = $1 and activo and (canal_id is null or canal_id = $2) and tipo <> 'andreani' order by orden, id`,
+     where organizacion_id = $1 and activo and (canal_id is null or canal_id = $2)  order by orden, id`,
   [t.organizacionId, t.canalId]);
   const envios = ms.filter((m) => m.tipo === "tarifa_fija" || m.tipo === "por_provincia");
-  // OCA (a domicilio o a sucursal) también puede tener "gratis desde" (Fer, 7/10: envío gratis a todo el país desde un monto).
-  const umbrales = [...envios, ...ms.filter((m) => m.tipo === "oca" || m.tipo === "oca_sucursal")].flatMap((m) => [
+  // OCA y Andreani (a domicilio o a sucursal) también pueden tener "gratis desde" (Fer, 7/10: envío gratis a todo el país desde un monto).
+  const umbrales = [...envios, ...ms.filter((m) => transportistaDe(m.tipo))].flatMap((m) => [
     ...(m.gratis_desde_ars != null ? [Number(m.gratis_desde_ars)] : []),
     ...(m.tipo === "tarifa_fija" && Number(m.costo_ars) === 0 ? [0] : []),
   ]);
-  const dom = envios[0] ?? ms.find((m) => m.tipo === "oca" || m.tipo === "oca_sucursal") ?? ms.find((m) => m.tipo === "a_convenir");
+  const dom = envios[0] ?? ms.find((m) => transportistaDe(m.tipo)) ?? ms.find((m) => m.tipo === "a_convenir");
   const ret = ms.find((m) => m.tipo === "retiro");
   return {
     gratisDesde: t.moneda === "ARS" && umbrales.length ? Math.min(...umbrales) : null,

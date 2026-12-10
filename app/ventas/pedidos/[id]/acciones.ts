@@ -23,6 +23,7 @@ import { subirFacturaDelPedidoConBoton } from "@/lib/mercadolibre/facturas";
 import { deFondo } from "@/lib/tareas-fondo";
 import { pasarAPedido, pasarAPresupuesto, cambiarVigencia } from "@/lib/pedidos/presupuestos";
 import { altaOca, anularOca, envioOcaDe, seguirEnvio } from "@/lib/oca/envios";
+import { altaAndreani, anularAndreani, envioAndreaniDe, seguirEnvio as seguirEnvioAndreani } from "@/lib/andreani/envios";
 import { cancelarPedido } from "@/lib/pedidos/cancelar";
 import { clientePresenteRetira, clientePresenteRetiraMl } from "@/lib/pedidos/retiro";
 import { reactivarPedido } from "@/lib/pedidos/reserva";
@@ -159,6 +160,44 @@ export async function accionAnularOca(fd: FormData) {
     const e = await envioOcaDe(s.org.id, pid);
     if (!e) throw new ErrorErp("Este pedido no tiene un envío de OCA.");
     const r = await anularOca(s.org.id, e.id);
+    revalidatePath(`/ventas/pedidos/${pid}`);
+    return r;
+  });
+}
+
+// ── Andreani (orden #1200): alta del envío, seguimiento y anular, de fondo ──
+
+export async function accionAltaAndreani(fd: FormData) {
+  const s = await entrarErp("pedidos_ver");
+  const pid = id(fd, "pedido_id");
+  return deFondo(s, `andreani-alta-${pid}`, `Alta en Andreani del pedido ${pid}`, async () => {
+    await pedidoOperable(s.org.id, pid);
+    const n = await altaAndreani(s.org.id, pid);
+    revalidatePath(`/ventas/pedidos/${pid}`);
+    return `Pedido ${pid}: envío de Andreani ${n}. Pagalo en Andreani PyMEs para que tenga etiqueta.`;
+  });
+}
+
+export async function accionSeguirAndreani(fd: FormData) {
+  const s = await entrarErp("pedidos_ver");
+  const pid = id(fd, "pedido_id");
+  return deFondo(s, `andreani-seguir-${pid}`, `Seguimiento de Andreani del pedido ${pid}`, async () => {
+    const e = await envioAndreaniDe(s.org.id, pid);
+    if (!e) throw new ErrorErp("Este pedido no tiene un envío de Andreani.");
+    const estado = await seguirEnvioAndreani(s.org.id, e.id);
+    const ya = await envioAndreaniDe(s.org.id, pid);
+    revalidatePath(`/ventas/pedidos/${pid}`);
+    return `Pedido ${pid}: ${estado === "ready_to_ship" && !ya?.tracking ? "falta pagarlo en Andreani PyMEs" : ESTADO_OCA[estado ?? ""] ?? "sin novedades"}.`;
+  });
+}
+
+export async function accionAnularAndreani(fd: FormData) {
+  const s = await entrarErp("pedidos_ver");
+  const pid = id(fd, "pedido_id");
+  return deFondo(s, `andreani-anular-${pid}`, `Anular el envío de Andreani del pedido ${pid}`, async () => {
+    const e = await envioAndreaniDe(s.org.id, pid);
+    if (!e) throw new ErrorErp("Este pedido no tiene un envío de Andreani.");
+    const r = await anularAndreani(s.org.id, e.id);
     revalidatePath(`/ventas/pedidos/${pid}`);
     return r;
   });

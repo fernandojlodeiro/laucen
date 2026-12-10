@@ -45,10 +45,10 @@ export type PedidoParaPreparar = {
 /** Hasta cuántos productos se muestran en la tarjeta del picking ("y N más" el resto). */
 export const PRODUCTOS_A_LA_VISTA = 5;
 
-export type GrupoEnvio = "meli" | "oca" | "retiro" | "otros";
+export type GrupoEnvio = "meli" | "oca" | "andreani" | "retiro" | "otros";
 /** Los grupos del filtro del picking, con el texto corto de su pestaña (se usa en el celular). */
 export const GRUPOS_ENVIO: { clave: GrupoEnvio; texto: string }[] = [
-  { clave: "meli", texto: "Meli" }, { clave: "oca", texto: "OCA" }, { clave: "retiro", texto: "Retiran" }, { clave: "otros", texto: "Otros" },
+  { clave: "meli", texto: "Meli" }, { clave: "oca", texto: "OCA" }, { clave: "andreani", texto: "Andreani" }, { clave: "retiro", texto: "Retiran" }, { clave: "otros", texto: "Otros" },
 ];
 const LOGISTICA_CORTA: Record<string, string> = {
   self_service: "Flex", cross_docking: "Colecta", xd_drop_off: "Colecta", drop_off: "Correo", custom: "A convenir", not_specified: "A convenir",
@@ -61,6 +61,9 @@ export function envioDe(p: Pick<PedidoParaPreparar, "canal_tipo" | "logistica" |
   if (p.canal_tipo === "mercadolibre") return { grupo: "meli", marca: LOGISTICA_CORTA[p.logistica ?? ""] ?? "Meli" };
   if (p.logistica === "oca" || p.metodo_tipo === "oca" || p.metodo_tipo === "oca_sucursal") {
     return { grupo: "oca", marca: p.metodo_tipo === "oca_sucursal" ? "OCA sucursal" : "OCA domicilio" };
+  }
+  if (p.logistica === "andreani" || p.metodo_tipo === "andreani" || p.metodo_tipo === "andreani_sucursal") {
+    return { grupo: "andreani", marca: p.metodo_tipo === "andreani_sucursal" ? "Andreani sucursal" : "Andreani domicilio" };
   }
   if (p.metodo_tipo === "retiro") return { grupo: "retiro", marca: "Retira por el local" };
   return { grupo: "otros", marca: p.metodo_tipo === "a_convenir" ? "A convenir" : p.metodo_nombre ? p.metodo_nombre.slice(0, 18) : "Envío" };
@@ -390,15 +393,16 @@ export function leerCodigoEtiqueta(codigo: string): { texto: string; digitos: st
   return { texto: t.toUpperCase(), digitos: t.replace(/\D/g, "") };
 }
 
-// Un envío con etiqueta de transportista: la de Mercado Libre (no Full) o la de OCA.
+// Un envío con etiqueta de transportista: la de Mercado Libre (no Full), la de OCA o la de Andreani (pagada: con seguimiento).
 const SQL_CON_ETIQUETA = `e.estado is distinct from 'cancelled' and coalesce(e.estado, '') <> 'cancelado'
-  and ((e.id_externo is not null and coalesce(e.logistica, '') not in ('fulfillment', 'oca')) or (e.logistica = 'oca' and coalesce(e.tracking, e.datos_externos #>> '{oca,numero_envio}') is not null))`;
+  and ((e.id_externo is not null and coalesce(e.logistica, '') not in ('fulfillment', 'oca', 'andreani')) or (e.logistica = 'oca' and coalesce(e.tracking, e.datos_externos #>> '{oca,numero_envio}') is not null)
+       or (e.logistica = 'andreani' and e.tracking is not null))`;
 
 // El envío `e` es el de la etiqueta escaneada ($t: el texto en mayúsculas; $d: sólo sus números):
 // de ML, su id (el código de barras o el QR) o su tracking; de OCA, su número de envío o un código
 // que lo trae adentro (el de la pieza o el QR, aunque cambie la cantidad de ceros del medio).
 const sqlEtiquetaEs = (t: string, d: string) => `(upper(e.tracking) = ${t}
-         or (e.logistica is distinct from 'oca' and ${d} <> '' and e.id_externo = ${d})
+         or (coalesce(e.logistica, '') not in ('oca', 'andreani') and ${d} <> '' and e.id_externo = ${d})
          or (e.logistica = 'oca' and ${d} <> '' and (
                e.datos_externos #>> '{oca,numero_envio}' = ${d}
             or (length(coalesce(e.datos_externos #>> '{oca,numero_envio}', e.tracking)) >= 8
@@ -415,25 +419,25 @@ const sqlEtiquetaEs = (t: string, d: string) => `(upper(e.tracking) = ${t}
  *  con varios pedidos lleva una sola etiqueta: devuelve todos los de esa etiqueta.
  *  El N.º de pedido (la hoja) sirve sólo para los pedidos sin etiqueta de
  *  transportista (retiro, envío propio, venta del local). */
-export async function pedidosDelLotePorEtiqueta(org: string, loteId: number, codigo: string): Promise<{ pedidos: PedidoDelLote[]; etiqueta: "ml" | "oca" | null }> {
+export async function pedidosDelLotePorEtiqueta(org: string, loteId: number, codigo: string): Promise<{ pedidos: PedidoDelLote[]; etiqueta: "ml" | "oca" | "andreani" | null }> {
   const { texto, digitos } = leerCodigoEtiqueta(codigo);
   if (!texto) throw new ErrorErp("No llegó ningún código.");
   const del = await pedidosDelLote(org, loteId);
   const enLote = del.map((p) => p.id);
-  const hallados = await consulta<{ pedido_id: number; oca: boolean }>(`
-    select distinct e.pedido_id::int, e.logistica = 'oca' oca from envio e
+  const hallados = await consulta<{ pedido_id: number; oca: boolean; andreani: boolean }>(`
+    select distinct e.pedido_id::int, e.logistica = 'oca' oca, e.logistica = 'andreani' andreani from envio e
      where e.organizacion_id = $1 and e.pedido_id = any($2::bigint[]) and ${SQL_CON_ETIQUETA}
        and ${sqlEtiquetaEs("$3", "$4")}`,
     [org, enLote, texto, digitos]);
   if (hallados.length) {
     const ids = new Set(hallados.map((h) => h.pedido_id));
-    return { pedidos: del.filter((p) => ids.has(p.id)), etiqueta: hallados.some((h) => h.oca) ? "oca" : "ml" };
+    return { pedidos: del.filter((p) => ids.has(p.id)), etiqueta: hallados.some((h) => h.oca) ? "oca" : hallados.some((h) => h.andreani) ? "andreani" : "ml" };
   }
   const n = leerCodigoPedido(codigo);
   const p = n == null ? null : del.find((x) => x.id === n);
   if (!p) throw new ErrorErp(`"${String(codigo).trim()}" no es la etiqueta de ningún pedido de este lote.`);
-  const con = await una<{ oca: boolean }>(`select e.logistica = 'oca' oca from envio e where e.organizacion_id = $1 and e.pedido_id = $2 and ${SQL_CON_ETIQUETA} limit 1`, [org, p.id]);
-  if (con) throw new ErrorErp(`El pedido ${p.id} lleva etiqueta de ${con.oca ? "OCA" : "Mercado Libre"}: escaneá el código de barras de la etiqueta, no el de la hoja.`);
+  const con = await una<{ oca: boolean; andreani: boolean }>(`select e.logistica = 'oca' oca, e.logistica = 'andreani' andreani from envio e where e.organizacion_id = $1 and e.pedido_id = $2 and ${SQL_CON_ETIQUETA} limit 1`, [org, p.id]);
+  if (con) throw new ErrorErp(`El pedido ${p.id} lleva etiqueta de ${con.oca ? "OCA" : con.andreani ? "Andreani" : "Mercado Libre"}: escaneá el código de barras de la etiqueta, no el de la hoja.`);
   return { pedidos: [p], etiqueta: null };
 }
 

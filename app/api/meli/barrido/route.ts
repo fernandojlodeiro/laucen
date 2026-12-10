@@ -7,7 +7,7 @@
 // se pisen). En paralelo, los precios de ML (lib/precios-ml/): las lecturas
 // de precio para ganar y campañas (sólo lectura) y, en los canales con
 // "Sincronizar precios" prendido, lo automático (precios que cambiaron y una
-// pasada entera por noche). Y el seguimiento de los envíos de OCA (lib/oca/envios.ts) y los pedidos
+// pasada entera por noche). Y el seguimiento de los envíos de OCA (lib/oca/envios.ts) y de Andreani (lib/andreani/envios.ts) y los pedidos
 // sin pagar cuya reserva de stock venció (lib/pedidos/reserva.ts).
 
 import { after } from "next/server";
@@ -18,6 +18,7 @@ import { procesarCola } from "@/lib/mercadolibre/cola";
 import { leerPreciosMl } from "@/lib/precios-ml/lectura";
 import { vueltaAutomatica } from "@/lib/precios-ml/preparar";
 import { barrerOca } from "@/lib/oca/envios";
+import { barrerAndreani } from "@/lib/andreani/envios";
 import { vencerReservas } from "@/lib/pedidos/reserva";
 
 export const dynamic = "force-dynamic";
@@ -72,6 +73,14 @@ export async function GET(req: Request) {
           if (r.revisados) console.log("[oca] seguimiento", JSON.stringify(r));
         } catch (e) {
           console.error("[oca] seguimiento", e instanceof Error ? e.message : e);
+        }
+      })(),
+      (async () => {
+        try {
+          const r = await barrerAndreani(t0 + 110_000);
+          if (r.revisados) console.log("[andreani] seguimiento", JSON.stringify(r));
+        } catch (e) {
+          console.error("[andreani] seguimiento", e instanceof Error ? e.message : e);
         }
       })(),
       (async () => {

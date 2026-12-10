@@ -30,9 +30,12 @@ import { motivoNoEditable } from "@/lib/pedidos/editar";
 import { motivoNoCambiaCliente } from "@/lib/pedidos/cliente";
 import CambiarCliente from "./CambiarCliente";
 import EnvioOca from "./EnvioOca";
+import EnvioAndreani from "./EnvioAndreani";
 import AgregarEnvio from "./AgregarEnvio";
 import { puedeAgregarEnvio, metodosParaEnvio } from "@/lib/pedidos/envio";
 import { envioOcaDe } from "@/lib/oca/envios";
+import { envioAndreaniDe } from "@/lib/andreani/envios";
+import { transportistaDe } from "@/app/config/envios/comun";
 import { cargosDelPedido, TIPOS_CARGO, TIPOS_COSTO, IMPUESTOS } from "@/lib/mercadolibre/facturacion";
 import { MarcaCarritoEspera, textoEsperaCarrito } from "@/app/componentes/CarritoEspera";
 import { carritoEnEspera, mensajeEsperaCarrito, MENSAJE_A_COBRAR_FACTURA } from "@/lib/pedidos";
@@ -89,27 +92,36 @@ export default async function DetallePedido({ params, searchParams }: { params: 
     tracking: string | null; receptor: string | null; direccion: Record<string, string | null>; despachar_antes: Date | null; entrega_estimada: Date | null;
     impresa: Date | null; lista: Date | null; en_camino: Date | null; entregado: Date | null; no_entregado: Date | null; devuelto: Date | null; cancelado: Date | null }>(`
     select id::int, logistica, metodo, estado, subestado, tracking, receptor, direccion, despachar_antes, entrega_estimada,
-           -- Los hitos del envío, como los cuenta Mercado Libre (status_history) u OCA (datos_externos.oca).
+           -- Los hitos del envío, como los cuenta Mercado Libre (status_history) u OCA y Andreani (datos_externos.oca / .andreani).
            coalesce((datos_externos #>> '{ml,date_first_printed}')::timestamptz, etiqueta_impresa_ts) impresa,
-           coalesce((datos_externos #>> '{ml,status_history,date_ready_to_ship}')::timestamptz, (datos_externos #>> '{oca,alta}')::timestamptz) lista,
-           coalesce((datos_externos #>> '{ml,status_history,date_shipped}')::timestamptz, (datos_externos #>> '{oca,en_camino}')::timestamptz) en_camino,
-           coalesce((datos_externos #>> '{ml,status_history,date_delivered}')::timestamptz, (datos_externos #>> '{oca,entregado}')::timestamptz) entregado,
+           coalesce((datos_externos #>> '{ml,status_history,date_ready_to_ship}')::timestamptz, (datos_externos #>> '{oca,alta}')::timestamptz, (datos_externos #>> '{andreani,alta}')::timestamptz) lista,
+           coalesce((datos_externos #>> '{ml,status_history,date_shipped}')::timestamptz, (datos_externos #>> '{oca,en_camino}')::timestamptz, (datos_externos #>> '{andreani,en_camino}')::timestamptz) en_camino,
+           coalesce((datos_externos #>> '{ml,status_history,date_delivered}')::timestamptz, (datos_externos #>> '{oca,entregado}')::timestamptz, (datos_externos #>> '{andreani,entregado}')::timestamptz) entregado,
            (datos_externos #>> '{ml,status_history,date_not_delivered}')::timestamptz no_entregado,
            coalesce((datos_externos #>> '{ml,status_history,date_returned}')::timestamptz, (datos_externos #>> '{oca,devuelto}')::timestamptz) devuelto,
-           coalesce((datos_externos #>> '{ml,status_history,date_cancelled}')::timestamptz, (datos_externos #>> '{oca,anulado}')::timestamptz) cancelado
+           coalesce((datos_externos #>> '{ml,status_history,date_cancelled}')::timestamptz, (datos_externos #>> '{oca,anulado}')::timestamptz, (datos_externos #>> '{andreani,anulado}')::timestamptz) cancelado
       from envio where pedido_id = $1 and organizacion_id = $2 order by id desc limit 1`, [pid, s.org.id]);
   const ml = await una<{ comision: number | null; sin_vincular: boolean; pack: string | null; espera_ts: Date | null }>(
     "select comision_ars::float comision, sin_vincular, envio ->> 'pack_id' pack, carrito_ultimo_evento_ts espera_ts from pedido where id = $1 and organizacion_id = $2", [pid, s.org.id]);
   const cargos = await cargosDelPedido(s.org.id, pid);
   const listaPedido = (await una<{ nombre: string }>("select l.nombre from pedido p join lista_precios l on l.id = p.lista_precios_id where p.id = $1 and p.organizacion_id = $2", [pid, s.org.id]))?.nombre ?? null;
-  // OCA: los pedidos que no son de ML, con dirección, se pueden despachar por OCA desde acá.
-  const oca = await (async () => {
+  // OCA y Andreani: los pedidos que no son de ML, con dirección, se pueden despachar desde acá. Con un envío ya dado de
+  // alta, sólo ese transportista; si no, el del método elegido; con otro método, OCA y, si hay cuenta, también Andreani.
+  const { oca, andreani } = await (async () => {
     const envioOca = await envioOcaDe(s.org.id, pid);
-    const x = await una<{ canal_tipo: string; tiene_dir: boolean; sucursal: string | null }>(`
-      select ca.tipo canal_tipo, coalesce(p.envio -> 'direccion' ->> 'codigo_postal', '') <> '' tiene_dir, p.envio #>> '{sucursal_oca,nombre}' sucursal
-        from pedido p join canal ca on ca.id = p.canal_id where p.id = $1 and p.organizacion_id = $2`, [pid, s.org.id]);
-    const ofrecer = !!envioOca || (!!x && x.canal_tipo !== "mercadolibre" && x.tiene_dir && !["presupuesto", "cancelado", "devuelto", "despachado", "entregado"].includes(c.estado));
-    return { ofrecer, envio: envioOca, sucursal: x?.sucursal ?? null };
+    const envioAndreani = await envioAndreaniDe(s.org.id, pid);
+    const x = await una<{ canal_tipo: string; tiene_dir: boolean; sucursal: string | null; sucursal_andreani: string | null; metodo_tipo: string | null; con_andreani: boolean }>(`
+      select ca.tipo canal_tipo, coalesce(p.envio -> 'direccion' ->> 'codigo_postal', '') <> '' tiene_dir, p.envio #>> '{sucursal_oca,nombre}' sucursal,
+             p.envio #>> '{sucursal_andreani,nombre}' sucursal_andreani, me.tipo metodo_tipo,
+             exists (select 1 from andreani_config a where a.organizacion_id = p.organizacion_id and a.credencial is not null) con_andreani
+        from pedido p join canal ca on ca.id = p.canal_id left join metodo_envio me on me.id = p.metodo_envio_id where p.id = $1 and p.organizacion_id = $2`, [pid, s.org.id]);
+    const puede = !!x && x.canal_tipo !== "mercadolibre" && x.tiene_dir && !["presupuesto", "cancelado", "devuelto", "despachado", "entregado"].includes(c.estado);
+    const del = transportistaDe(x?.metodo_tipo);
+    const hay = envioOca || envioAndreani;
+    return {
+      oca: { ofrecer: !!envioOca || (puede && !hay && del !== "andreani"), envio: envioOca, sucursal: x?.sucursal ?? null },
+      andreani: { ofrecer: !!envioAndreani || (puede && !hay && (del === "andreani" || (!del && (x!.con_andreani || !!process.env.ANDREANI_CREDENTIAL_ID)))), envio: envioAndreani, sucursal: x?.sucursal_andreani ?? null },
+    };
   })();
   // «Agregar envío sin cargo» (lib/pedidos/envio.ts): un pedido que retiraba, con la dirección del cliente de arranque.
   const agregarEnvio = await (async () => {
@@ -125,7 +137,7 @@ export default async function DetallePedido({ params, searchParams }: { params: 
   })();
   // Carrito de ML en espera (10 min desde su último evento): nada se toca todavía.
   const espera = carritoEnEspera({ carrito_ultimo_evento_ts: ml?.espera_ts ?? null });
-  const LOGISTICA: Record<string, string> = { oca: "OCA", fulfillment: "Full", self_service: "Flex", cross_docking: "Colecta", xd_drop_off: "Colecta", drop_off: "Despacho en correo", custom: "A convenir", not_specified: "A convenir" };
+  const LOGISTICA: Record<string, string> = { oca: "OCA", andreani: "Andreani", fulfillment: "Full", self_service: "Flex", cross_docking: "Colecta", xd_drop_off: "Colecta", drop_off: "Despacho en correo", custom: "A convenir", not_specified: "A convenir" };
   const ESTADO_ENVIO: Record<string, string> = { ready_to_ship: "Etiqueta lista", shipped: "En camino", delivered: "Recibido por el cliente", not_delivered: "No entregado", cancelled: "Cancelado", returned: "Devuelto", pending: "Pendiente", handling: "En preparación" };
   const fechaCorta = (d: Date | null) => d ? d.toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 
@@ -331,6 +343,7 @@ export default async function DetallePedido({ params, searchParams }: { params: 
               </div>
             ) : envio ? <DatosEnvio datos={envio} /> : <p className="text-xs text-[#5C6B76]">Sin datos de envío.</p>}
             {oca.ofrecer && <EnvioOca pid={pid} envio={oca.envio} sucursal={oca.sucursal} />}
+            {andreani.ofrecer && <EnvioAndreani pid={pid} envio={andreani.envio} sucursal={andreani.sucursal} />}
             {agregarEnvio && <AgregarEnvio pid={pid} metodos={agregarEnvio.metodos} inicial={agregarEnvio.inicial} />}
             {ml?.comision != null && <p className="text-[11px] text-[#5C6B76] mt-1">Comisión de Mercado Libre: {enMoneda(ml.comision, v, tcPedido)}{ml.pack ? ` · carrito ${ml.pack}` : ""}</p>}
             {ml?.sin_vincular && <p className="text-[11px] text-[#C03420] mt-1">Tiene artículos que no están vinculados a un producto de Laucen: esas líneas no descuentan stock. Vinculalos en Catálogo → Vincular con Mercado Libre.</p>}
