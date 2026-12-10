@@ -7,15 +7,16 @@ import { cotizar } from "@/lib/tienda/cotizar";
 import type { LineaCarrito } from "@/lib/tienda/cotizar";
 import type { Tienda } from "@/lib/tienda/tienda";
 import { configPreventa } from "@/lib/preventa";
+import { TIPOS_ENVIO } from "@/app/config/envios/comun";
 
 export type MetodoEnvio = { id: number; tipo: string; nombre: string; plazo: string | null; instrucciones: string | null; disponible: boolean };
 
-/** Métodos de envío activos del canal (o generales). Andreani todavía no cotiza: va deshabilitado. */
+/** Métodos de envío activos del canal (o generales). Un tipo que todavía no anda (TIPOS_ENVIO) va deshabilitado. */
 export async function metodosEnvio(t: Tienda): Promise<MetodoEnvio[]> {
   const filas = await consulta<Omit<MetodoEnvio, "disponible">>(`
     select id::int, tipo, nombre, plazo, instrucciones from metodo_envio
      where organizacion_id = $1 and activo and (canal_id is null or canal_id = $2) order by orden, id`, [t.organizacionId, t.canalId]);
-  return filas.map((m) => ({ ...m, disponible: m.tipo !== "andreani" }));
+  return filas.map((m) => ({ ...m, disponible: (TIPOS_ENVIO as Record<string, { disponible: boolean }>)[m.tipo]?.disponible ?? true }));
 }
 
 export type Eleccion = { metodoEnvioId: number | null; medio: string | null; provincia: string | null; codigoPostal?: string | null; cuotas?: number | null };
