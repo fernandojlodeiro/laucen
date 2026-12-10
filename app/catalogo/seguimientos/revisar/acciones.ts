@@ -5,8 +5,8 @@
 import { revalidatePath } from "next/cache";
 import { entrarErp } from "@/app/componentes/erp";
 import { intentar, id } from "@/lib/erp/acciones";
-import { marcarAvisosVistos, llevarAlObjetivo } from "@/lib/seguimiento/regla";
-import { deFondo } from "@/lib/tareas-fondo";
+import { marcarAvisosVistos, venderDebajoDelPiso, volverALaRegla } from "@/lib/seguimiento/regla";
+import { leerNumero } from "@/lib/numeros";
 
 export async function accionAvisoRevisado(fd: FormData) {
   const s = await entrarErp("productos_ver");
@@ -19,14 +19,28 @@ export async function accionAvisoRevisado(fd: FormData) {
   });
 }
 
-/** «Llevar al objetivo» (Fer, 2/12): acepta el precio que pide la regla, aunque quede debajo del piso (se avisa antes). */
-export async function accionLlevarObjetivo(fd: FormData) {
+/** «Vender debajo del piso» (Fer, 10/12): con doble confirmación (el precio escrito dos veces). Lo puede usar cualquiera
+ *  que vea productos. Desde ahí la regla no lo toca y el producto figura en Para revisar › Debajo del piso. */
+export async function accionVenderDebajoPiso(fd: FormData) {
   const s = await entrarErp("productos_ver");
   const pid = id(fd, "producto_id");
-  return deFondo(s, `seguimiento-objetivo-${pid}`, "Llevar la Clásica al objetivo", async () => {
-    const r = await llevarAlObjetivo(s.org.id, pid, s.usuario.id);
-    revalidatePath("/catalogo/seguimientos/revisar");
+  await intentar(`/catalogo/productos/${pid}?seccion=seguimiento`, async () => {
+    const r = await venderDebajoDelPiso(s.org.id, pid, leerNumero(String(fd.get("precio") ?? "")) ?? 0, leerNumero(String(fd.get("repetido") ?? "")) ?? -1, s.usuario.id);
     revalidatePath(`/catalogo/productos/${pid}`);
+    revalidatePath("/catalogo/seguimientos/revisar");
     return r;
+  });
+}
+
+/** «Volver a la regla»: saca la marca de «debajo del piso»; la regla vuelve a mandar (si está debajo del piso, sube al piso). */
+export async function accionVolverALaRegla(fd: FormData) {
+  const s = await entrarErp("productos_ver");
+  const pid = id(fd, "producto_id");
+  const desde = String(fd.get("desde") ?? "") === "ficha" ? `/catalogo/productos/${pid}?seccion=seguimiento` : "/catalogo/seguimientos/revisar?ver=bajo_piso";
+  await intentar(desde, async () => {
+    const r = await volverALaRegla(s.org.id, pid, s.usuario.id);
+    revalidatePath(`/catalogo/productos/${pid}`);
+    revalidatePath("/catalogo/seguimientos/revisar");
+    return `Vuelve a la regla. ${r}`;
   });
 }

@@ -10,12 +10,12 @@ import TituloCorto from "@/app/componentes/TituloCorto";
 import Pestanas from "@/app/componentes/Pestanas";
 import { entrarErp, Pantalla, Avisos, Estado, CAJA_TABLA, TABLA, THEAD, TH, THN, TR, TD, TDN } from "@/app/componentes/erp";
 import { PRIMARIO, SUAVE } from "@/app/botones";
+import { listaClasica } from "@/lib/seguimiento/regla";
 import { basesPiso } from "@/lib/seguimiento/piso";
 import { AVISOS, objetivoDe, pisoDe, pisoPorMargen, textoMargen, type Aviso, type ComoRegla } from "@/lib/seguimiento/regla-calculo";
-import { BotonTarea } from "@/app/componentes/TareasFondo";
 import { formatearNumero } from "@/lib/numeros";
 import { fechaHora } from "@/app/ventas/formato";
-import { accionAvisoRevisado, accionLlevarObjetivo } from "./acciones";
+import { accionAvisoRevisado, accionVolverALaRegla } from "./acciones";
 
 export const dynamic = "force-dynamic";
 
@@ -51,18 +51,70 @@ export default async function ParaRevisar({ searchParams }: { searchParams: Prom
      order by r.avisos_ts desc nulls last, va.sku`, [s.org.id]);
   // Piso y techo de hoy (costo en dólares al dólar del día), como los calcula la regla.
   const bases = await basesPiso(s.org.id, filas.map((f) => f.variacion_id));
+  // Los que una persona mandó debajo del piso (Fer, 10/12): quedan acá para acordarse, hasta «Volver a la regla».
+  const lista = await listaClasica(s.org.id).catch(() => null);
+  const bajos = await consulta<{ producto_id: number; variacion_id: number; sku: string; titulo: string; fotos: string[] | null; precio: number; clasica: number | null;
+    piso: number | null; piso_margen: number | null; ts: Date; por: string | null }>(`
+    select r.producto_id::int, va.id::int variacion_id, va.sku, p.titulo, r.bajo_piso_precio::float8 precio, r.bajo_piso_ts ts, coalesce(u.nombre, u.email) por,
+           (select array_agg(pf.url order by pf.orden, pf.id) from producto_foto pf where pf.producto_id = p.id) fotos,
+           (select pd.lista_ars from precio_de($1, va.id, $2::bigint) pd)::float8 clasica, r.piso::float8 piso, r.piso_margen_pct::float8 piso_margen
+      from seguimiento_regla r join producto p on p.id = r.producto_id join variacion va on va.producto_id = p.id and va.es_default
+      left join usuarios u on u.id::text = r.bajo_piso_por
+     where r.organizacion_id = $1 and r.bajo_piso_ts is not null order by r.bajo_piso_ts desc`, [s.org.id, lista]);
+  const basesBajos = await basesPiso(s.org.id, bajos.map((f) => f.variacion_id));
   const tipos = Object.keys(AVISOS) as (Aviso | "cambio" | "sin_lectura")[];
+  const verBajos = sp.ver === "bajo_piso";
   const ver = tipos.includes(sp.ver as Aviso) ? (sp.ver as Aviso | "cambio" | "sin_lectura") : null;
   const muestra = ver ? filas.filter((f) => f.avisos.includes(ver)) : filas;
 
   return (
     <Pantalla titulo={`Para revisar (${filas.length})`} camino={[{ texto: "Para revisar" }]}
-      subtitulo="Productos con regla de precio en los que conviene que una persona mire: la competencia está más barata que tu piso, no queda competencia activa (la Clásica va al techo), la referencia tiene un precio raro o cambió quién manda. «Revisado» lo saca de la lista hasta que cambie algo.">
+      subtitulo="Productos con regla de precio en los que conviene que una persona mire: la competencia está más barata que tu piso (la Clásica queda en el piso), no queda competencia activa (la Clásica va al techo), la referencia tiene un precio raro o cambió quién manda. «Revisado» lo saca de la lista hasta que cambie algo. En «Debajo del piso», los que se mandaron a vender debajo del piso a propósito.">
       <Avisos sp={sp} />
       <Pestanas items={[
-        { href: "/catalogo/seguimientos/revisar", texto: "Todos", cuenta: filas.length, activa: !ver },
+        { href: "/catalogo/seguimientos/revisar", texto: "Todos", cuenta: filas.length, activa: !ver && !verBajos },
         ...tipos.map((t) => ({ href: `/catalogo/seguimientos/revisar?ver=${t}`, texto: AVISOS[t], cuenta: filas.filter((f) => f.avisos.includes(t)).length, activa: ver === t })),
+        { href: "/catalogo/seguimientos/revisar?ver=bajo_piso", texto: "Debajo del piso", cuenta: bajos.length, activa: verBajos },
       ]} />
+      {verBajos ? (
+      <div className={CAJA_TABLA}>
+        <p className="text-[11px] text-[#5C6B76] px-3 py-2">Los que una persona mandó a vender debajo del piso con «Vender debajo del piso». La regla no los toca hasta «Volver a la regla»: ahí, si siguen debajo del piso, suben al piso.</p>
+        <table className={TABLA}>
+          <thead className={THEAD}>
+            <tr><th className={TH}>Producto</th><th className={THN} title="La Clásica de hoy">Clásica</th><th className={THN} title="Lo que pide la regla: margen mínimo sobre el costo, al dólar de hoy">Piso</th>
+              <th className={TH}>Quién</th><th className={THN}>Desde</th><th /></tr>
+          </thead>
+          <tbody>
+            {bajos.length === 0 && <tr><td colSpan={6} className={`${TD} text-[#5C6B76]`}>Ningún producto debajo del piso.</td></tr>}
+            {bajos.map((f) => {
+              const b = basesBajos.get(f.variacion_id);
+              const piso = pisoDe({ piso: f.piso, pisoMargen: f.piso_margen }, b);
+              return (
+                <tr key={f.producto_id} className={TR}>
+                  <td className={`${TD} max-w-80`}>
+                    <span className="inline-flex items-center gap-2 align-middle">
+                      <FotosProducto fotos={f.fotos} titulo={f.titulo} />
+                      <Link href={`/catalogo/productos/${f.producto_id}?seccion=seguimiento`} className="font-mono text-[#16577F] hover:underline whitespace-nowrap">{f.sku}</Link>
+                    </span>
+                    <TituloCorto titulo={f.titulo} />
+                  </td>
+                  <td className={`${TDN} text-[#C03420] font-semibold`}>{pesos(f.clasica)}<M t={textoMargen(b, f.clasica)} /></td>
+                  <td className={TDN}>{pesos(piso)}<M t={textoMargen(b, piso)} /></td>
+                  <td className={TD}>{f.por ?? "—"}</td>
+                  <td className={`${TDN} whitespace-nowrap text-[11px]`}>{fechaHora(f.ts)}</td>
+                  <td className={`${TD} text-right`}>
+                    <form action={accionVolverALaRegla}>
+                      <input type="hidden" name="producto_id" value={f.producto_id} />
+                      <button className={PRIMARIO} title="La regla vuelve a mandar: si sigue debajo del piso, sube al piso">Volver a la regla</button>
+                    </form>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      ) : (
       <div className={CAJA_TABLA}>
         <table className={TABLA}>
           <thead className={THEAD}>
@@ -70,7 +122,7 @@ export default async function ParaRevisar({ searchParams }: { searchParams: Prom
               <th className={THN} title="La regla nunca baja de acá (margen mínimo sobre el costo, al dólar de hoy)">Piso</th>
               <th className={THN} title="Adonde va la Clásica si no queda competencia activa">Techo</th>
               <th className={TH} title="La publicación que manda hoy">Referencia</th>
-              <th className={THN} title="Adonde la lleva la regla: 1 % (o lo que diga la regla) abajo de la referencia; sin competencia, el techo">Objetivo</th>
+              <th className={THN} title="1 % (o lo que diga la regla) abajo de la referencia; sin competencia, el techo. Si queda debajo del piso, la Clásica queda en el piso">Objetivo</th>
               <th className={THN}>Desde</th><th /></tr>
           </thead>
           <tbody>
@@ -112,11 +164,6 @@ export default async function ParaRevisar({ searchParams }: { searchParams: Prom
                   <td className={`${TDN} whitespace-nowrap text-[11px]`}>{f.avisos_ts ? fechaHora(f.avisos_ts) : "—"}</td>
                   <td className={`${TD} text-right`}>
                     <span className="inline-flex flex-col items-end gap-1">
-                    {objetivo != null && f.clasica != null && objetivo !== f.clasica && (
-                      <BotonTarea accion={accionLlevarObjetivo} tipo={`seguimiento-objetivo-${f.producto_id}`} clase={PRIMARIO} campos={{ producto_id: String(f.producto_id) }}
-                        texto={`Llevar a ${pesos(objetivo)}`}
-                        pregunta={`¿Cambiar la Clásica de ${pesos(f.clasica)} a ${pesos(objetivo)}${textoMargen(b, objetivo)}?${bajoPiso ? ` Ojo: queda debajo del piso (${pesos(piso)}${textoMargen(b, piso)}).` : ""} Va a Mercado Libre.`} />
-                    )}
                     <form action={accionAvisoRevisado}>
                       <input type="hidden" name="producto_id" value={f.producto_id} />
                       {ver && <input type="hidden" name="ver" value={ver} />}
@@ -130,6 +177,7 @@ export default async function ParaRevisar({ searchParams }: { searchParams: Prom
           </tbody>
         </table>
       </div>
+      )}
     </Pantalla>
   );
 }

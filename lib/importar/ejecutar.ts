@@ -200,7 +200,7 @@ async function filaProducto(c: PoolClient, ctx: Ctx, d: Record<string, Valor>): 
 
   if (precio != null && lst) {
     if (!variacionId) throw new ErrorErp(`${skuBase} tiene variaciones: para cargar el precio falta el SKU de la variación.`);
-    await guardarPrecio(ctx.org, { listaId: lst.id, variacionId, importe: precio, moneda: mon ?? lst.moneda, usuarioId: ctx.usuarioId }, c);
+    await guardarPrecio(ctx.org, { listaId: lst.id, variacionId, importe: precio, moneda: mon ?? lst.moneda, usuarioId: ctx.usuarioId, sinControlPiso: true }, c);
   }
   return ya ? "Actualizado" : "Creado";
 }

@@ -124,6 +124,11 @@ alter table seguimiento_regla add column if not exists avisos text[] not null de
 alter table seguimiento_regla add column if not exists avisos_ts timestamptz;
 alter table seguimiento_regla add column if not exists avisos_vistos_ts timestamptz;
 alter table seguimiento_regla add column if not exists avisos_visto_por text;
+-- «Vender debajo del piso» (Fer, 10/12): una persona lo mandó debajo del piso, con doble confirmación. Mientras esté
+-- marcado, la regla no toca la Clásica y el producto figura en Para revisar › Debajo del piso hasta «Volver a la regla».
+alter table seguimiento_regla add column if not exists bajo_piso_ts timestamptz;
+alter table seguimiento_regla add column if not exists bajo_piso_por text;
+alter table seguimiento_regla add column if not exists bajo_piso_precio numeric(16, 2);
 -- La elegida por una persona (Fer, 1/12: la planilla de Rodrigo): la publicación que, a su criterio, es la comparable.
 -- No fija la regla (manda la más barata de las que cuentan); si otra que cuenta está más barata, se avisa para revisarla.
 alter table seguimiento_pub add column if not exists elegida boolean not null default false;

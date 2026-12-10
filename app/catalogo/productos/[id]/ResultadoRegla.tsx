@@ -14,7 +14,20 @@ const M = ({ t }: { t: string }) => (t ? <span className="text-[0.75em] font-nor
 
 export default function ResultadoRegla({ s, prendida, titulo }: { s: Simulacion; prendida: boolean; titulo?: string }) {
   if (!s.referencia && !(prendida && s.filas.some((f) => f.nuevo != null))) {
-    return <div className="text-sm text-[#5C6B76]">{titulo && <b className="block text-xs mb-1">{titulo}</b>}{s.filas[0]?.motivo.includes("no se leyeron") ? `Sin referencia: ${s.filas[0].motivo}.` : "Sin referencia: ninguna seguida activa con precio leído en los últimos días (sin las excluidas ni las internacionales)."}</div>;
+    // Sin a quién comparar, igual se ve la Clásica de hoy con su ganancia (Fer, 10/12).
+    const varias = s.filas.length > 1;
+    return (
+      <div className="grid gap-1">
+        {titulo && <b className="text-xs">{titulo}</b>}
+        {s.filas.map((f) => (
+          <div key={f.sku} className="text-lg leading-snug">
+            {varias && <span className="font-mono text-sm mr-2">{f.sku}</span>}
+            {f.actual == null ? <span className="text-sm">sin precio en la lista</span> : <>Tu Clásica {$(f.actual)}<M t={textoMargen(f.base, f.actual) || " (sin costo en dólares: no se puede calcular la ganancia)"} /></>}
+          </div>
+        ))}
+        <div className="text-xs text-[#5C6B76]">{s.filas[0]?.motivo.includes("no se leyeron") ? `Sin referencia: ${s.filas[0].motivo}.` : "Sin referencia: ninguna seguida activa con precio leído en los últimos días (sin las excluidas ni las internacionales)."}</div>
+      </div>
+    );
   }
   const varias = s.filas.length > 1;
   // Para la referencia y el objetivo, el costo de la variación principal.

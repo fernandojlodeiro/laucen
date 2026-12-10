@@ -507,7 +507,7 @@ async function importarSku(ctx: Ctx, f: { sku: string; stock: { ubicacion: strin
     if (precio != null && precio >= 0) {
       const ya = await c.query<{ lista_ars: string }>("select lista_ars from precio_de($1, $2, $3)", [ctx.org, vid, ctx.listaBase]);
       if (!ya.rows[0] || Number(ya.rows[0].lista_ars) !== r2(precio)) {
-        await guardarPrecio(ctx.org, { listaId: ctx.listaBase, variacionId: vid, importe: r2(precio), moneda: "ARS", usuarioId: ctx.usuarioId }, c);
+        await guardarPrecio(ctx.org, { listaId: ctx.listaBase, variacionId: vid, importe: r2(precio), moneda: "ARS", usuarioId: ctx.usuarioId, sinControlPiso: true }, c);
       }
     }
     // Stock: se lleva cada ubicación al valor del archivo (un kit no tiene stock propio).

@@ -7,7 +7,7 @@
 
 import { asegurarEsquemaErp } from "@/lib/erp/esquema";
 import { aplicarMlauEncontradas, leerSeguidas, orgsConSeguimiento } from "@/lib/seguimiento";
-import { revisarReglasPorMargen } from "@/lib/seguimiento/regla";
+import { revisarReglasPorMargen, guardiaPiso } from "@/lib/seguimiento/regla";
 import { seguirTandas } from "@/lib/compras/precio-mercado";
 import { pool } from "@/db";
 
@@ -26,6 +26,9 @@ export async function GET(req: Request) {
     await asegurarEsquemaErp();
     const salida: Record<string, unknown> = {};
     for (const org of await orgsConSeguimiento()) salida[org] = await leerSeguidas(org, { max: 60 }).catch((e) => ({ error: String(e) }));
+    // Nunca debajo del piso (Fer, 10/12): lo que cambió la Clásica en los últimos minutos (planillas, importaciones,
+    // cambios masivos) se revisa enseguida y, si quedó debajo del piso, sube al piso.
+    for (const org of await orgsConSeguimiento()) salida[`${org}:piso`] = await guardiaPiso(org).catch((e) => String(e));
     return Response.json(salida);
   }
   const secreto = process.env.CRON_SECRET;

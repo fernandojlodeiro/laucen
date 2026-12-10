@@ -64,6 +64,7 @@ export const RUTAS_PUBLICAS = [
   "/api/diagnostico/apify",
   // El diagnóstico de Andreani: lo pide la base (pg_net) con erp_llave; nunca devuelve la credencial.
   "/api/diagnostico/andreani",
+  "/api/diagnostico/piso",
   "/sw-avisos.js",
   // Lo que pide el celular para instalar Laucen (app/manifest.ts).
   "/manifest.webmanifest",

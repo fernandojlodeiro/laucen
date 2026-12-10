@@ -50,6 +50,9 @@ export async function guardarPrecio(org: string, args: {
   listaId: number; variacionId: number; importe: number; moneda: Moneda; usuarioId?: string | null; vigenteDesde?: string;
   /** De dónde sale (null = a mano) y por qué, para el Historial de precios de lista. */
   origen?: "seguimiento" | "masivo" | null; motivo?: string | null;
+  /** Sin el control del piso de la regla de precio (las importaciones: lo que quede debajo del piso, la regla lo sube
+   *  enseguida, lib/seguimiento/regla.ts guardiaPiso). */
+  sinControlPiso?: boolean;
 }, c?: Consultor): Promise<void> {
   if (!(args.importe >= 0)) throw new ErrorErp("El precio tiene que ser un número mayor o igual a cero.");
   const fecha = args.vigenteDesde ?? hoyAR();
@@ -59,6 +62,12 @@ export async function guardarPrecio(org: string, args: {
       [org, args.listaId, args.variacionId]);
     if (!ok.rowCount) throw new ErrorErp("La lista o la variación no existen.");
     const d = await importeDoble(org, args.importe, args.moneda, fecha, cx);
+    // Nunca debajo del piso de la regla de precio (Fer, 10/12), salvo lo que hace la regla misma o «Vender debajo del piso».
+    if (args.origen !== "seguimiento" && !args.sinControlPiso) {
+      const { controlPiso } = await import("@/lib/seguimiento/regla");
+      const motivo = await controlPiso(org, args.listaId, args.variacionId, Number(d.importe_ars));
+      if (motivo) throw new ErrorErp(motivo);
+    }
     await cx.query(`
       insert into precio (organizacion_id, lista_id, variacion_id, importe_ars, importe_usd, moneda_origen, vigente_desde, usuario_id, origen, motivo)
       values ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10)

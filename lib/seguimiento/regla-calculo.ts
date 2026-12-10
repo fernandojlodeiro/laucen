@@ -84,10 +84,17 @@ export const netoDe = (b: BasePiso, precio: number) => precio - costosMlPiso(b, 
  *  Libre, contra el costo en dólares al dólar del día. La misma cuenta que el piso y el techo. Pura. */
 export const margenSobreCosto = (b: BasePiso, precio: number) => (netoDe(b, precio) / (b.costoUsd * b.tc) - 1) * 100;
 
-/** « (23,4 % s/costo)» para poner al lado de un precio; vacío si no hay costo. Pura. */
+/** La ganancia sobre la venta de vender la Clásica a este precio, en %: lo que queda después de Mercado Libre menos el
+ *  costo, sobre el precio. Pura. */
+export const margenSobreVenta = (b: BasePiso, precio: number) => (precio > 0 ? ((netoDe(b, precio) - b.costoUsd * b.tc) / precio) * 100 : 0);
+
+const pct1 = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** « (23,4 % s/costo · 14,1 % s/venta)» para poner al lado de un precio; vacío si no hay costo. Un % siempre dice sobre
+ *  qué es, y van los dos (Fer, 2/11). Pura. */
 export function textoMargen(b: BasePiso | null | undefined, precio: number | null | undefined): string {
   if (!b || precio == null || !(b.costoUsd > 0)) return "";
-  return ` (${margenSobreCosto(b, precio).toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} % s/costo)`;
+  return ` (${pct1(margenSobreCosto(b, precio))} % s/costo · ${pct1(margenSobreVenta(b, precio))} % s/venta)`;
 }
 
 /** El piso: el precio entero más bajo que deja el costo de hoy × (1 + margen). Como el cargo fijo y el envío van por
@@ -136,6 +143,9 @@ export const AVISOS: Record<Aviso | "cambio" | "sin_lectura", string> = {
 export type Decision = { nuevo: number | null; motivo: string; piso: number | null; techo: number | null; objetivo: number | null; avisos: Aviso[] };
 
 /** Qué hace la regla con la Clásica de una variación (la usan la regla, la vista previa y los informes). Pura.
+ *  El piso manda siempre (Fer, 10/12): la Clásica nunca queda debajo del piso. Si está debajo (por una planilla, un cambio
+ *  a mano o porque el costo subió), sube al piso (o al objetivo, si es más alto y la regla también sube). Venderlo debajo
+ *  del piso es sólo con el botón «Vender debajo del piso» (y ahí la regla no lo toca).
  *  · Con referencia: baja o sube hacia el objetivo, nunca debajo del piso. Con techo por margen no hay tope para subir
  *    (lo pone la competencia); con el techo viejo en pesos, ése.
  *  · Sin competencia activa y con techo por margen: va al techo. */
@@ -144,6 +154,7 @@ export function decidirVariacion(actual: number, referencia: number | null, p: P
   if (!piso) return { nuevo: null, motivo: p.pisoMargen != null ? "sin costo en dólares: no se puede calcular el piso" : "falta el piso", piso: null, techo: null, objetivo: null, avisos: [] };
   const techo = p.techoMargen != null && base ? Math.max(pisoPorMargen(base, p.techoMargen), piso) : null;
   if (referencia == null) {
+    if (actual < piso && (techo == null || techo <= piso)) return { nuevo: piso, motivo: "estaba debajo del piso: sube al piso", piso, techo, objetivo: piso, avisos: ["sin_competencia"] };
     if (techo == null) return { nuevo: null, motivo: "sin competencia activa", piso, techo, objetivo: null, avisos: ["sin_competencia"] };
     // El techo sólo sube (Fer, 2/12: SKU03027 bajaba de $ 38.499 a $ 19.288 «al techo»). Si la Clásica ya está en el
     // techo o más arriba, no se toca.
@@ -156,13 +167,12 @@ export function decidirVariacion(actual: number, referencia: number | null, p: P
   if (objetivo < piso) avisos.push("piso");
   // Rara: menos del 40 % de la Clásica de hoy (otro producto, un pack, un precio de mentira) o más del triple del techo.
   if (referencia < actual * 0.4 || (techo != null && referencia > techo * 3)) avisos.push("rara");
-  // Con el objetivo debajo del piso y la Clásica ya en el piso o más abajo, la regla no la mueve sola (Fer, 2/12: la ET5
-  // subió sola de $ 428.999 a $ 433.620 con el piso en $ 548.373). Llevarla al objetivo igual es un clic de una persona
-  // («Llevar al objetivo», con el aviso de que queda debajo del piso).
-  if (objetivo < piso && actual <= piso) {
-    return { nuevo: null, motivo: actual === objetivo ? "ya está en el objetivo (debajo del piso)" : "el objetivo queda debajo del piso: no se cambia solo", piso, techo, objetivo, avisos };
-  }
   const tope = !p.subir ? null : p.techoMargen != null ? Number.POSITIVE_INFINITY : techoDe(p.techo, piso);
+  // Debajo del piso: sube al piso; si la regla también sube y el objetivo está más arriba, al objetivo (con su tope).
+  if (actual < piso) {
+    const destino = tope != null && objetivo > piso ? Math.min(objetivo, tope) : piso;
+    return { nuevo: destino, motivo: destino === piso ? "estaba debajo del piso: sube al piso" : "estaba debajo del piso: sube al objetivo", piso, techo, objetivo, avisos };
+  }
   const d = decidir(actual, objetivo, piso, tope);
   return { ...d, piso, techo, objetivo, avisos };
 }

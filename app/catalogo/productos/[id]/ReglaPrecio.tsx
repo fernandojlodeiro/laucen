@@ -12,8 +12,7 @@ import { PRIMARIO, SUAVE } from "@/app/botones";
 import { simular, pisoDe, pisoPorMargen, textoMargen, type Candidata } from "@/lib/seguimiento/regla-calculo";
 import { textoPiso, TECHO_MARGEN_GENERAL } from "@/lib/seguimiento/regla";
 import ResultadoRegla from "./ResultadoRegla";
-import { BotonTarea } from "@/app/componentes/TareasFondo";
-import { accionLlevarObjetivo } from "@/app/catalogo/seguimientos/revisar/acciones";
+import { accionVenderDebajoPiso, accionVolverALaRegla } from "@/app/catalogo/seguimientos/revisar/acciones";
 import VistaPreviaRegla from "./VistaPreviaRegla";
 import { accionGuardarRegla, accionRevisarRegla, accionAplicarPropuesta, accionDescartarPropuesta } from "@/app/catalogo/productos/acciones-seguimiento";
 
@@ -77,7 +76,7 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
       </TituloSeccion>
       <p className="text-[11px] text-[#5C6B76] mb-3">
         Baja el precio de la <b>lista Clásicas</b> de este producto según lo que cobran las publicaciones que seguís. No toca Mercado Libre: desde la
-        lista, el esquema de precios lo lleva a todas las cuentas y todos los planes. Baja hasta el objetivo sin pasar el piso; con «También subir», también sube hasta el objetivo. Si no queda ninguna seguida activa, sube al techo (el techo nunca baja el precio). Se revisa sola después de cada lectura y al grabar la regla; «Revisar ahora» la recalcula en el momento con lo ya leído (sin gastar). Sólo mira las seguidas <b>revisadas</b>: las 🤖 automáticas sin revisar no cuentan.
+        lista, el esquema de precios lo lleva a todas las cuentas y todos los planes. Baja hasta el objetivo sin pasar el piso; con «También subir», también sube hasta el objetivo. <b>Nunca deja la Clásica debajo del piso</b>: si está debajo (por una planilla, un cambio a mano o porque subió el costo), la sube al piso sola, en cualquier modo; venderla más barata es sólo con «Vender debajo del piso». Si no queda ninguna seguida activa, sube al techo (el techo nunca baja el precio). Se revisa sola después de cada lectura y al grabar la regla; «Revisar ahora» la recalcula en el momento con lo ya leído (sin gastar). Sólo mira las seguidas <b>revisadas</b>: las 🤖 automáticas sin revisar no cuentan.
       </p>
 
       {editando ? (
@@ -152,17 +151,38 @@ export default async function ReglaPrecio({ org, productoId, seguidas, editando,
         {r.revisadaTs && <div className="text-[#5C6B76]">Última revisión, {fecha(r.revisadaTs)}: {r.resultado}</div>}
       </div>
 
-      {/* El objetivo queda debajo del piso: la regla no lo hace sola; una persona puede llevarlo igual, avisada (Fer, 2/12). */}
-      {prendida && !editando && hoy.objetivo != null && pisoHoy != null && hoy.objetivo < pisoHoy && v.clasicas[0]?.ars != null && v.clasicas[0].ars !== hoy.objetivo && (
-        <div className="mt-3 rounded-lg border border-[#F2B8A8] bg-[#FDEDE8] p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+      {/* Debajo del piso (Fer, 10/12): sólo a propósito, con doble confirmación; la regla no lo toca hasta «Volver a la regla». */}
+      {r.bajoPiso && (
+        <div className="mt-3 rounded-lg border-2 border-[#C03420] bg-[#FDEDE8] p-3 text-xs flex flex-wrap items-center justify-between gap-2">
           <span>
-            <b>El objetivo queda debajo del piso:</b> {pesos(hoy.objetivo)}{textoMargen(base0, hoy.objetivo)} contra un piso de {pesos(pisoHoy)}{textoMargen(base0, pisoHoy)}.
-            La regla no lo cambia sola; si querés seguir a la competencia igual, llevalo vos.
+            <b className="text-[#C03420]">Vendido debajo del piso:</b> {pesos(r.bajoPiso.precio)}{textoMargen(base0, r.bajoPiso.precio)}
+            {pisoHoy != null && <> contra un piso de {pesos(pisoHoy)}{textoMargen(base0, pisoHoy)}</>}. Lo hizo {r.bajoPiso.por ?? "una persona"} el {fecha(r.bajoPiso.ts)}.
+            La regla no lo toca mientras siga así; figura en <a href="/catalogo/seguimientos/revisar?ver=bajo_piso" className="text-[#16577F] underline">Para revisar › Debajo del piso</a>.
           </span>
-          <BotonTarea accion={accionLlevarObjetivo} tipo={`seguimiento-objetivo-${productoId}`} clase={PRIMARIO} campos={{ producto_id: String(productoId) }}
-            texto={`Llevar a ${pesos(hoy.objetivo)}`}
-            pregunta={`¿Cambiar la Clásica a ${pesos(hoy.objetivo)}${textoMargen(base0, hoy.objetivo)}? Ojo: queda debajo del piso (${pesos(pisoHoy)}). Va a Mercado Libre.`} />
+          <form action={accionVolverALaRegla}>
+            <input type="hidden" name="producto_id" value={productoId} />
+            <input type="hidden" name="desde" value="ficha" />
+            <button className={PRIMARIO} title="La regla vuelve a mandar: si la Clásica está debajo del piso, sube al piso">Volver a la regla</button>
+          </form>
         </div>
+      )}
+      {prendida && !editando && !r.bajoPiso && pisoHoy != null && (
+        <details className="mt-3 text-xs">
+          <summary className="cursor-pointer font-semibold text-[#C03420]">Vender debajo del piso…</summary>
+          <form action={accionVenderDebajoPiso} className="mt-2 rounded-lg border border-[#F2B8A8] bg-[#FDEDE8] p-3 grid gap-2">
+            <input type="hidden" name="producto_id" value={productoId} />
+            <span>
+              La regla nunca deja la Clásica debajo del piso ({pesos(pisoHoy)}{textoMargen(base0, pisoHoy)}). Si igual querés venderlo más barato, escribí el
+              precio <b>dos veces</b>. Se cambia la Clásica de {v.clasicas.length > 1 ? "todas las variaciones" : "este producto"}, la regla deja de tocarlo y el producto
+              queda en Para revisar › Debajo del piso hasta que toques «Volver a la regla». Va a Mercado Libre.
+            </span>
+            <span className="flex flex-wrap items-end gap-2">
+              <label><span className={ETIQUETA}>Precio de la Clásica</span><CampoNumero name="precio" valor={null} tipo="pesos" className={CAMPO} /></label>
+              <label><span className={ETIQUETA}>Repetí el precio</span><CampoNumero name="repetido" valor={null} tipo="pesos" className={CAMPO} /></label>
+              <button className="rounded-md bg-[#C03420] px-3 py-1.5 text-xs font-semibold text-white hover:brightness-110">Sí, vender debajo del piso</button>
+            </span>
+          </form>
+        </details>
       )}
 
       {v.propuestas > 0 && (

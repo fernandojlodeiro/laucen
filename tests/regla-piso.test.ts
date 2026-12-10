@@ -100,18 +100,32 @@ test("margen sobre el costo: el piso del 15 % da 15 % (o apenas más, por redond
   assert.ok(m >= 15 && m < 15.1, String(m));
   assert.ok(margenSobreCosto(b, ppm(b, 100)) >= 100);
   assert.equal(textoMargen(null, 1000), "");
-  assert.match(textoMargen(b, ppm(b, 15)), /^ \(15,\d % s\/costo\)$/);
+  assert.match(textoMargen(b, ppm(b, 15)), /^ \(15,\d % s\/costo · \d+,\d % s\/venta\)$/);
 });
 
-test("objetivo debajo del piso con la Clásica ya debajo: no sube sola (caso ET5, 2/12)", () => {
+test("el piso manda siempre (Fer, 10/12): la Clásica debajo del piso sube al piso, aunque el objetivo quede más abajo", () => {
   const b = base(245);
   const piso = ppm(b, 15);
   const d = decidirVariacion(428999, 438000, P, b);
   assert.ok(piso > 438000);
-  assert.equal(d.nuevo, null);
+  assert.equal(d.nuevo, piso);
   assert.ok(d.avisos.includes("piso"));
   // Con la Clásica arriba del piso, baja sola hasta el piso (nunca más abajo).
   assert.equal(decidirVariacion(piso + 50000, 438000, P, b).nuevo, piso);
+  // Debajo del piso con el objetivo más arriba: sube al objetivo (también sube) o sólo al piso (no sube).
+  assert.equal(decidirVariacion(piso - 1000, piso + 20000, P, b).nuevo, Math.floor((piso + 20000) * 0.99));
+  assert.equal(decidirVariacion(piso - 1000, piso + 20000, { ...P, subir: false }, b).nuevo, piso);
+  // Sin competencia y sin techo: igual sube al piso.
+  assert.equal(decidirVariacion(piso - 1000, null, { ...P, techoMargen: null }, b).nuevo, piso);
+});
+
+test("SKU03434 (10/12): $ 42.139 con el piso en $ 51.226 y la competencia a $ 50.920 → sube al piso", () => {
+  const b: BasePiso = { costoUsd: 19.0061, tc: 1650, comisionPct: 16.34224, cargoFijo: [[0, 1330], [15000, 2740], [25000, 3320], [33000, 0]],
+    envio: [[33000, 6190], [50000, 6790]] };
+  const piso = ppm(b, 15);
+  assert.equal(piso, 51226);
+  assert.equal(decidirVariacion(42139, 50920, P, b).nuevo, 51226);
+  assert.equal(decidirVariacion(50410, 50920, P, b).nuevo, 51226);
 });
 
 // ── Sólo cuenta lo leído hace poco (Fer, 2/12) ──
