@@ -8,6 +8,8 @@ import { consulta, ErrorErp } from "@/lib/erp/base";
 import { precioDe } from "@/lib/precios";
 import type { Tienda } from "@/lib/tienda/tienda";
 import { cotizarOca } from "@/lib/oca/envios";
+import { cotizarAndreani } from "@/lib/andreani/envios";
+import { transportistaDe, NOMBRE_TRANSPORTISTA } from "@/app/config/envios/comun";
 import { tcDelDia } from "@/lib/moneda";
 import { financiacionTienda, planesDisponibles } from "@/lib/tienda/financiacion";
 import { mediosActivos } from "@/lib/tienda/medios";
@@ -29,7 +31,7 @@ export type Cotizacion = {
   subtotal: number;
   /** Descuentos de reglas y del medio de pago, para mostrar. */
   descuentos: { nombre: string; importe: number }[];
-  /** sinCp: es de OCA y falta el código postal para calcularlo. plazoDias: lo que tarda, según OCA. */
+  /** sinCp: es de OCA o Andreani y falta el código postal para calcularlo. plazoDias: lo que tarda, según OCA. */
   envio: { metodoId: number | null; nombre: string | null; costo: number; bonificado: boolean; aConvenir: boolean; sinCp?: boolean; plazoDias?: number | null } | null;
   total: number;
   sinStock: string[];
@@ -207,22 +209,23 @@ export async function cotizar(t: Tienda, carrito: LineaCarrito[], op: { medio?: 
       "select id::int, tipo, nombre, costo_ars, gratis_desde_ars, tarifas from metodo_envio where id = $1 and organizacion_id = $2 and activo and (canal_id is null or canal_id = $3)",
       [op.metodoEnvioId, org, t.canalId]))[0];
     if (!m) throw new ErrorErp("Ese método de envío no está disponible.");
-    if (m.tipo === "andreani") throw new ErrorErp("Ese método de envío todavía no está disponible.");
-    const esOca = m.tipo === "oca" || m.tipo === "oca_sucursal";
+    const transportista = transportistaDe(m.tipo);
     let costo = m.tipo === "tarifa_fija" ? Number(m.costo_ars)
       : m.tipo === "por_provincia" ? Number(m.tarifas?.[op.provincia ?? ""] ?? m.tarifas?.["*"] ?? m.costo_ars) : 0;
     let sinCp = false, plazoDias: number | null = null;
     const gratis = envioBonificado || (m.gratis_desde_ars != null && paraEnvioGratis >= Number(m.gratis_desde_ars));
-    if (esOca && !gratis) {
-      // OCA cotiza en pesos con el peso y las medidas del carrito; "Costo $" del método se suma (embalaje).
+    if (transportista && !gratis) {
+      // OCA y Andreani cotizan en pesos con el peso y las medidas del carrito; "Costo $" del método se suma (embalaje).
       if (!op.codigoPostal?.trim()) sinCp = true;
       else {
         const tc = t.moneda === "USD" ? (await tcDelDia(org))?.venta ?? null : 1;
         if (!tc) throw new ErrorErp("No pudimos calcular el envío ahora. Probá en un rato.");
-        const r = await cotizarOca(org, m.tipo, lineas.map((l) => ({ variacionId: l.variacionId, cantidad: l.cantidad })), op.codigoPostal, productos * tc);
+        const items = lineas.map((l) => ({ variacionId: l.variacionId, cantidad: l.cantidad }));
+        const r = transportista === "oca" ? await cotizarOca(org, m.tipo, items, op.codigoPostal, productos * tc)
+          : await cotizarAndreani(org, m.tipo, items, op.codigoPostal, productos * tc);
         if (!r.ok) {
-          console.error("[oca] cotizar", r.motivo);
-          throw new ErrorErp("No pudimos calcular el envío de OCA a ese código postal. Revisalo o elegí otra forma de entrega.");
+          console.error(`[${transportista}] cotizar`, r.motivo);
+          throw new ErrorErp(`No pudimos calcular el envío de ${NOMBRE_TRANSPORTISTA[transportista]} a ese código postal. Revisalo o elegí otra forma de entrega.`);
         }
         costo = (r.datos.total + Number(m.costo_ars || 0)) / tc;
         plazoDias = r.datos.plazoDias;

@@ -272,6 +272,38 @@ do $$ begin
   end if;
 end $$;
 
+-- Andreani (cuenta PyME), orden #1200: la cuenta de Andreani de la organización (una sola).
+-- La credencial («Credencial ID» que se genera en andreani.com › Integraciones) nunca se
+-- muestra; sin políticas: sólo el servidor la lee. cuenta = lo que contesta Andreani al
+-- entrar (los contratos de cada modo de entrega), sin la llave de sesión, que va aparte en
+-- token (se renueva sola). origen = de dónde sale la mercadería; sucursal_origen = la
+-- sucursal donde se entrega a Andreani (vacío = la que asigna Andreani). Los productos sin
+-- peso o medidas viajan con el peso y la caja estándar.
+create table if not exists andreani_config (
+  organizacion_id      text primary key references organizaciones(id) on delete cascade,
+  credencial           text,
+  origen               jsonb not null default '{}',
+  sucursal_origen      text,
+  peso_std_g           int not null default 500 check (peso_std_g > 0),
+  caja_std             jsonb not null default '{"largo": 20, "ancho": 15, "alto": 10}',
+  cuenta               jsonb,
+  token                text,
+  token_ts             timestamptz,
+  ultima_prueba        jsonb,
+  diagnostico          jsonb,
+  actualizado_ts       timestamptz not null default now()
+);
+alter table andreani_config enable row level security;
+
+-- Método de envío "Andreani a sucursal" (el comprador elige la sucursal donde retira).
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'metodo_envio_tipo_check' and pg_get_constraintdef(oid) like '%andreani_sucursal%') then
+    alter table metodo_envio drop constraint if exists metodo_envio_tipo_check;
+    alter table metodo_envio add constraint metodo_envio_tipo_check
+      check (tipo in ('retiro', 'tarifa_fija', 'por_provincia', 'a_convenir', 'oca', 'oca_sucursal', 'andreani', 'andreani_sucursal'));
+  end if;
+end $$;
+
 -- ── Publicar solo en la Web minorista (Fer, 8/10) ───────────
 -- Toda variación activa (de un producto activo y publicable) que todavía no
 -- tiene publicación en la Web minorista se publica sola apenas tiene precio
