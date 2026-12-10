@@ -819,7 +819,10 @@ export async function leerSeguidas(org: string, o: { productoId?: number; todas?
     with regla as (select producto_id, seguimiento_id from seguimiento_regla where organizacion_id = $1 and modo <> 'apagada'),
     rango as (select sp.id, row_number() over (partition by sp.producto_id order by sp.precio) n from seguimiento_pub sp join regla r on r.producto_id = sp.producto_id
                where sp.organizacion_id = $1 and sp.estado = 'activa' and sp.precio is not null and coalesce(sp.moneda, 'ARS') = 'ARS'
-                 and not sp.excluido and not coalesce(sp.internacional, false) and sp.confirmada),
+                 and not sp.excluido and not coalesce(sp.internacional, false) and sp.confirmada
+                 -- Las MLAU sin catálogo no se pueden leer (ML contesta 403): no ocupan lugar entre las 3 más baratas, si no
+                 -- las que sí se leen quedaban para cada 7 días y la regla se quedaba sin referencia (SKU03025, 10/12).
+                 and not (sp.item_id like 'MLAU%' and sp.catalogo_id is null)),
     diaria as (select sp.id, sp.estado = 'pausada' pausada from seguimiento_pub sp join regla r on r.producto_id = sp.producto_id
                 where sp.organizacion_id = $1 and (sp.id = r.seguimiento_id or sp.catalogo_id is not null or sp.estado = 'pausada'
                       or sp.id in (select id from rango where n <= 3)))
