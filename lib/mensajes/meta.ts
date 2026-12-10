@@ -152,22 +152,32 @@ export async function enviarTexto(cuenta: CuentaWa, para: string, texto: string)
   if (!r.ok) {
     const codigo = Number((r.data?.error as { code?: number } | undefined)?.code ?? 0) || null;
     console.error("[wa-enviar]", cuenta.phoneNumberId, motivoCrudo(r));
-    return { ok: false, motivo: motivoEnvio(codigo), codigo };
+    return { ok: false, motivo: motivoEnvio(codigo, (r.data?.error as { message?: string } | undefined)?.message), codigo };
   }
   const wamid = ((r.data?.messages ?? []) as { id?: string }[])[0]?.id ?? null;
   return { ok: true, wamid };
 }
 
-/** El motivo de un envío o una entrega fallida, en criollo. */
-export function motivoEnvio(codigo: number | null | undefined): string {
+/** El motivo de un envío o una entrega fallida, en criollo. Uno que no está en la lista dice el número y el texto
+ *  que mandó Meta: sin eso no hay cómo saber por qué falló (sólo quedaba en los registros de Vercel). */
+export function motivoEnvio(codigo: number | null | undefined, detalle?: string | null): string {
   switch (codigo) {
+    case 131031: return "Meta bloqueó la cuenta de WhatsApp: revisá el aviso en el Administrador de WhatsApp de Meta.";
+    case 368: return "Meta frenó los envíos de la cuenta por un tiempo (por sus políticas): revisá el aviso en el Administrador de WhatsApp de Meta.";
+    case 133010: return "El número no está registrado en WhatsApp Business de Meta: hay que volver a conectarlo.";
+    case 10: case 200: case 131005: return "Meta no le da permiso a Laucen para mandar por este número: hay que volver a conectarlo.";
+    case 131049: return "Meta no entregó el mensaje para no saturar al cliente con mensajes de empresas: probá más tarde.";
+    case 131050: return "El cliente pidió no recibir mensajes de promoción de esta cuenta.";
     case 131047: return "Pasaron más de 24 horas desde el último mensaje del cliente: escribile desde el teléfono.";
     case 131042: return "La cuenta de WhatsApp no tiene un medio de pago cargado en Meta.";
     case 131026: return "Ese número no puede recibir el mensaje (no tiene WhatsApp o tiene una versión vieja).";
     case 131056: return "Se le mandaron demasiados mensajes seguidos a este cliente: esperá un momento.";
     case 190: return "Se venció el permiso de WhatsApp: hay que volver a conectar el número.";
     case 130429: case 131048: return "WhatsApp está frenando los envíos: probá de nuevo en un rato.";
-    default: return "WhatsApp no aceptó el mensaje.";
+    default: {
+      const meta = [codigo, detalle?.trim()].filter(Boolean).join(" · ");
+      return meta ? `WhatsApp no aceptó el mensaje (Meta dice: ${meta.slice(0, 200)}).` : "WhatsApp no aceptó el mensaje.";
+    }
   }
 }
 
@@ -182,7 +192,7 @@ async function mandar(cuenta: CuentaWa, cuerpo: Record<string, unknown>): Promis
   if (!r.ok) {
     const codigo = Number((r.data?.error as { code?: number } | undefined)?.code ?? 0) || null;
     console.error("[wa-enviar]", cuenta.phoneNumberId, motivoCrudo(r));
-    return { ok: false, motivo: motivoEnvio(codigo), codigo };
+    return { ok: false, motivo: motivoEnvio(codigo, (r.data?.error as { message?: string } | undefined)?.message), codigo };
   }
   return { ok: true, wamid: ((r.data?.messages ?? []) as { id?: string }[])[0]?.id ?? null };
 }

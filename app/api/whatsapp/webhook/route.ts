@@ -42,7 +42,7 @@ type Mensaje = {
   /** El anuncio, cuando escribió desde un anuncio «Enviar mensaje» (sólo en el primer mensaje): lib/publicidad/atribucion.ts. */
   referral?: unknown;
 };
-type Estado = { id?: string; status?: string; recipient_id?: string; errors?: { code?: number }[] };
+type Estado = { id?: string; status?: string; recipient_id?: string; errors?: { code?: number; message?: string; error_data?: { details?: string } }[] };
 type Valor = {
   metadata?: { phone_number_id?: string };
   messages?: Mensaje[]; statuses?: Estado[];
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
           console.error("[wa-entrega] rechazado org=%s codigo=%s", org, st.errors?.[0]?.code ?? "?");
           await anotarEvento("estado", st, org, st.recipient_id ?? null);
         }
-        if (st.id && estado) await anotarEntrega(st.id, estado, estado === "fallido" ? motivoEnvio(st.errors?.[0]?.code) : null);
+        if (st.id && estado) await anotarEntrega(st.id, estado, estado === "fallido" ? motivoEnvio(st.errors?.[0]?.code, st.errors?.[0]?.error_data?.details ?? st.errors?.[0]?.message) : null);
       }
 
       // ── Mensajes del cliente ──
