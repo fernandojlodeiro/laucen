@@ -3,12 +3,13 @@
 //   · ?accion=probar&org=uuid: entra, lista los contratos y cotiza la caja estándar (lo mismo que «Probar con Andreani»);
 //   · ?accion=cuenta&org=uuid: qué datos devuelve Andreani al entrar (sin la llave), para ver la forma;
 //   · ?accion=sucursales&org=uuid&cp=5000: las sucursales de un código postal;
-//   · ?accion=envios&org=uuid&remitos=1,2: el estado de esos envíos (por número de pedido de Laucen).
+//   · ?accion=envios&org=uuid&remitos=1,2: el estado de esos envíos (por número de pedido de Laucen);
+//   · ?accion=cotizar&org=uuid&tipo=andreani|andreani_sucursal&cp=5000&var=12:1,34:2&valor=50000: lo que cotiza la tienda.
 
 import { pool } from "@/db";
 import { motivoErp } from "@/lib/erp/base";
 import * as api from "@/lib/andreani/api";
-import { conToken, probarAndreani } from "@/lib/andreani/envios";
+import { conToken, cotizarAndreani, probarAndreani } from "@/lib/andreani/envios";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -28,6 +29,10 @@ export async function GET(req: Request) {
     }
     if (accion === "sucursales") return Response.json(await conToken(org, (t) => api.sucursales(t, u.searchParams.get("cp") ?? "5000")));
     if (accion === "envios") return Response.json(await conToken(org, (t) => api.envios(t, (u.searchParams.get("remitos") ?? "").split(",").filter(Boolean))));
+    if (accion === "cotizar") {
+      const items = (u.searchParams.get("var") ?? "").split(",").filter(Boolean).map((x) => { const [v, c] = x.split(":"); return { variacionId: Number(v), cantidad: Number(c || 1) }; });
+      return Response.json(await cotizarAndreani(org, u.searchParams.get("tipo") ?? "andreani", items, u.searchParams.get("cp") ?? "5000", Number(u.searchParams.get("valor") ?? 0)));
+    }
     return new Response("Acción desconocida", { status: 400 });
   } catch (e) {
     return Response.json({ ok: false, motivo: motivoErp(e) });
