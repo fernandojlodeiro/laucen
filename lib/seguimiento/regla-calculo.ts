@@ -37,9 +37,10 @@ export type Candidata = { id: number; nombre: string; precio: number | null; est
   /** La última lectura buena: sólo cuenta si es de los últimos DIAS_VIGENCIA días (sin el dato, no se mira). */
   leidoTs?: Date | string | null };
 
-/** Una seguida cuenta para la regla sólo si se leyó bien en los últimos 3 días (Fer, 2/12: un precio viejo o que ML no
- *  devolvió no puede mover el precio). Las que importan se leen todos los días. */
-export const DIAS_VIGENCIA = 3;
+/** Una seguida cuenta para la regla sólo si se leyó bien en los últimos 8 días (Fer, 2/12: un precio viejo o que ML no
+ *  devolvió no puede mover el precio). Las que usa la regla se leen cada 3 días (productos con mucho stock) o cada 7 (los
+ *  demás; Fer, 14/12: leer todo todos los días pasaba los US$ 100 por mes): 8 = la lectura más espaciada y un día de margen. */
+export const DIAS_VIGENCIA = 8;
 export const vigente = (leidoTs: Date | string | null | undefined, ahora = Date.now()) =>
   leidoTs != null && ahora - new Date(leidoTs).getTime() < DIAS_VIGENCIA * 86_400_000;
 /** La misma condición en SQL (alias de seguimiento_pub). */

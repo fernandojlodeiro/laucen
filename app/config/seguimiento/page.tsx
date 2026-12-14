@@ -8,6 +8,7 @@ import { configSeguimiento, gastoDelMes } from "@/lib/seguimiento";
 import CampoNumero from "@/app/componentes/CampoNumero";
 import { entrarErp, Pantalla, Avisos, BotonesFicha, Dato, editandoFicha, CAJA, CAMPO, ETIQUETA } from "@/app/componentes/erp";
 import { formatearNumero } from "@/lib/numeros";
+import { DIAS_VIGENCIA } from "@/lib/seguimiento/regla-calculo";
 import { accionGuardarConfigSeguimiento } from "./acciones";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +34,10 @@ export default async function ConfigSeguimiento({ searchParams }: { searchParams
           <>
             <label className="w-40"><span className={ETIQUETA}>Leer cada (días)</span>
               <CampoNumero name="frecuencia_dias" valor={c.frecuenciaDias} tipo="entero" className={`${CAMPO} w-full`} /></label>
+            <label className="w-40"><span className={ETIQUETA}>Con mucho stock: leer cada (días)</span>
+              <CampoNumero name="importantes_dias" valor={c.importantesDias} tipo="entero" className={`${CAMPO} w-full`} /></label>
+            <label className="w-40"><span className={ETIQUETA}>Mucho stock desde (US$ a costo)</span>
+              <CampoNumero name="importante_usd" valor={c.importanteUsd} tipo="decimal" className={`${CAMPO} w-full`} /></label>
             <label className="w-40"><span className={ETIQUETA}>Tope de gasto por mes (US$)</span>
               <CampoNumero name="tope_usd" valor={c.topeUsd} tipo="decimal" className={`${CAMPO} w-full`} /></label>
             <label className="w-40"><span className={ETIQUETA}>No compite si tarda más de (días)</span>
@@ -47,6 +52,8 @@ export default async function ConfigSeguimiento({ searchParams }: { searchParams
         ) : (
           <>
             <Dato etiqueta="Leer cada (días)" numero className="w-40">{String(c.frecuenciaDias)}</Dato>
+            <Dato etiqueta="Con mucho stock: leer cada (días)" numero className="w-40">{String(c.importantesDias)}</Dato>
+            <Dato etiqueta="Mucho stock desde (US$ a costo)" numero className="w-40">{formatearNumero(c.importanteUsd, "decimal")}</Dato>
             <Dato etiqueta="Tope de gasto por mes (US$)" numero className="w-40">{formatearNumero(c.topeUsd, "decimal")}</Dato>
             <Dato etiqueta="No compite si tarda más de (días)" numero className="w-40">{String(c.demoraDias)}</Dato>
             <Dato etiqueta="Seguir solas por producto" numero className="w-40">{String(c.autoMax)}</Dato>
@@ -55,9 +62,11 @@ export default async function ConfigSeguimiento({ searchParams }: { searchParams
           </>
         )}
         <p className="w-full text-[11px] text-[#5C6B76]">
-          Cada publicación seguida se vuelve a leer cuando pasaron esos días desde su última lectura (la primera es al agregarla), en la
-          vuelta de la madrugada. Las de catálogo se leen gratis; las comunes y las búsquedas se pagan (Apify) y, al llegar al tope del mes,
-          se dejan de leer hasta el mes siguiente. Una publicación que tarda en llegar más de los días elegidos (a un código postal de
+          Cada publicación seguida se vuelve a leer cuando pasaron esos días desde su última lectura (la primera es al agregarla); se
+          lee por tandas a lo largo del día. En un producto con la regla de precio prendida y al menos «Mucho stock desde» de stock
+          (al costo), las publicaciones que usa la regla (la elegida, las 3 más baratas y las de catálogo) se leen cada «Con mucho
+          stock: leer cada» días. La regla usa lecturas de hasta {DIAS_VIGENCIA} días, por eso «Leer cada» va hasta {DIAS_VIGENCIA - 1}.
+          Las lecturas se pagan (Apify) y, al llegar al tope del mes, se dejan de leer hasta el mes siguiente. Una publicación que tarda en llegar más de los días elegidos (a un código postal de
           Capital Federal, como lo informa Mercado Libre) no compite: en la búsqueda queda escondida y en las seguidas se marca en rojo.
           La búsqueda de precio de mercado (Compras › Sugerencia de compra) sigue sola, en cada producto, hasta esa cantidad de
           publicaciones que la IA juzga iguales al producto (las más baratas); quedan «sin confirmar» hasta que una persona las revisa

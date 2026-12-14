@@ -11,6 +11,7 @@
 // - Leer las seguidas comunes: Apify (ACTOR_ML, modo «product»), por su dirección.
 // Todo lo pago respeta el tope mensual (config 'seguimiento').
 
+import { DIAS_VIGENCIA } from "@/lib/seguimiento/regla-calculo";
 import { consulta, una, enTransaccion, ErrorErp } from "@/lib/erp/base";
 import { ACTOR_ML, correrConEntrada, costosFinales, entradaBusquedaMl } from "@/lib/apify";
 import { ml, cuentasDe, type CuentaMl } from "@/lib/mercadolibre/api";
@@ -26,11 +27,13 @@ const POR_RESULTADO = { busqueda: 0.0012, lectura: 0.004 };
 /** `autoMax`: cuántas publicaciones comparables sigue sola la búsqueda de precio de mercado en cada producto (0 = ninguna). */
 /** `pausadasDias` / `pausadasMeses` (Fer, 22/10): una publicación de la competencia que está pausada se relee cada
  *  `pausadasDias`, y después de `pausadasMeses` pausada deja de releerse sola hasta que alguien toca «Reanudar» (0 = nunca deja). */
-export type ConfigSeguimiento = { frecuenciaDias: number; topeUsd: number; demoraDias: number; autoMax: number; pausadasDias: number; pausadasMeses: number };
-export const CONFIG_DEFECTO: ConfigSeguimiento = { frecuenciaDias: 7, topeUsd: 30, demoraDias: 10, autoMax: 8, pausadasDias: 30, pausadasMeses: 3 };
+/** `importantesDias` / `importanteUsd` (Fer, 14/12): en un producto con la regla de precio prendida y al menos `importanteUsd`
+ *  de stock (a costo), las seguidas que usa la regla se leen cada `importantesDias`; en los demás, cada `frecuenciaDias`. */
+export type ConfigSeguimiento = { frecuenciaDias: number; topeUsd: number; demoraDias: number; autoMax: number; pausadasDias: number; pausadasMeses: number; importantesDias: number; importanteUsd: number };
+export const CONFIG_DEFECTO: ConfigSeguimiento = { frecuenciaDias: 7, topeUsd: 30, demoraDias: 10, autoMax: 8, pausadasDias: 30, pausadasMeses: 3, importantesDias: 3, importanteUsd: 100 };
 
 export async function configSeguimiento(org: string): Promise<ConfigSeguimiento> {
-  const r = await una<{ valor: { frecuencia_dias?: number; tope_usd?: number; demora_dias?: number; auto_max?: number; pausadas_dias?: number; pausadas_meses?: number } }>(
+  const r = await una<{ valor: { frecuencia_dias?: number; tope_usd?: number; demora_dias?: number; auto_max?: number; pausadas_dias?: number; pausadas_meses?: number; importantes_dias?: number; importante_usd?: number } }>(
     "select valor from config_org where organizacion_id = $1 and clave = 'seguimiento'", [org]).catch(() => null);
   return {
     frecuenciaDias: Number(r?.valor?.frecuencia_dias) > 0 ? Number(r!.valor.frecuencia_dias) : CONFIG_DEFECTO.frecuenciaDias,
@@ -39,6 +42,8 @@ export async function configSeguimiento(org: string): Promise<ConfigSeguimiento>
     autoMax: r?.valor?.auto_max != null && Number(r.valor.auto_max) >= 0 ? Number(r.valor.auto_max) : CONFIG_DEFECTO.autoMax,
     pausadasDias: Number(r?.valor?.pausadas_dias) > 0 ? Number(r!.valor.pausadas_dias) : CONFIG_DEFECTO.pausadasDias,
     pausadasMeses: r?.valor?.pausadas_meses != null && Number(r.valor.pausadas_meses) >= 0 ? Number(r.valor.pausadas_meses) : CONFIG_DEFECTO.pausadasMeses,
+    importantesDias: Number(r?.valor?.importantes_dias) > 0 ? Number(r!.valor.importantes_dias) : CONFIG_DEFECTO.importantesDias,
+    importanteUsd: r?.valor?.importante_usd != null && Number(r.valor.importante_usd) >= 0 ? Number(r.valor.importante_usd) : CONFIG_DEFECTO.importanteUsd,
   };
 }
 
@@ -49,10 +54,13 @@ export async function guardarConfigSeguimiento(org: string, c: ConfigSeguimiento
   if (!Number.isInteger(c.autoMax) || c.autoMax < 0 || c.autoMax > 30) throw new ErrorErp("«Seguir solas por producto»: de 0 a 30.");
   if (!Number.isInteger(c.pausadasDias) || c.pausadasDias < 1 || c.pausadasDias > 365) throw new ErrorErp("«Pausadas: leer cada»: de 1 a 365 días.");
   if (!Number.isInteger(c.pausadasMeses) || c.pausadasMeses < 0 || c.pausadasMeses > 36) throw new ErrorErp("«Pausadas: dejar de leer después de»: de 0 a 36 meses (0 = nunca).");
+  if (!Number.isInteger(c.importantesDias) || c.importantesDias < 1 || c.importantesDias > c.frecuenciaDias) throw new ErrorErp("«Con mucho stock: leer cada»: de 1 día a lo de «Leer cada».");
+  if (!(c.importanteUsd >= 0) || c.importanteUsd > 1_000_000) throw new ErrorErp("«Mucho stock desde»: de US$ 0 en adelante.");
+  if (c.frecuenciaDias + 1 > DIAS_VIGENCIA) throw new ErrorErp(`«Leer cada» va hasta ${DIAS_VIGENCIA - 1} días: la regla de precio usa lecturas de hasta ${DIAS_VIGENCIA} días.`);
   await consulta(`
     insert into config_org (organizacion_id, clave, valor) values ($1, 'seguimiento', $2::jsonb)
     on conflict (coalesce(organizacion_id, ''), clave) do update set valor = excluded.valor, actualizado_ts = now()`,
-    [org, JSON.stringify({ frecuencia_dias: c.frecuenciaDias, tope_usd: c.topeUsd, demora_dias: c.demoraDias, auto_max: c.autoMax, pausadas_dias: c.pausadasDias, pausadas_meses: c.pausadasMeses })]);
+    [org, JSON.stringify({ frecuencia_dias: c.frecuenciaDias, tope_usd: c.topeUsd, demora_dias: c.demoraDias, auto_max: c.autoMax, pausadas_dias: c.pausadasDias, pausadas_meses: c.pausadasMeses, importantes_dias: c.importantesDias, importante_usd: c.importanteUsd })]);
 }
 
 /** Lo gastado en Apify por el seguimiento este mes (hora argentina). */
@@ -811,28 +819,30 @@ async function leerUserProduct(cuenta: CuentaMl, s: Seguida): Promise<boolean> {
 /** Lee las seguidas que tocan (pasaron los días de la configuración, o nunca se leyeron), o las de un producto. En la vuelta
  *  sola (sin producto ni ids), las comunes sólo de productos a la venta. */
 export async function leerSeguidas(org: string, o: { productoId?: number; todas?: boolean; ids?: number[]; max?: number } = {}): Promise<{ catalogo: number; comunes: number; sinPresupuesto: number }> {
-  const { frecuenciaDias, pausadasDias, pausadasMeses } = await configSeguimiento(org);
+  const { frecuenciaDias, pausadasDias, pausadasMeses, importantesDias, importanteUsd } = await configSeguimiento(org);
   const seguidas = await consulta<Seguida>(`
     -- Las que importan para una regla prendida (Fer, 1/12): la elegida, las 3 más baratas de las que cuentan y las de
-    -- catálogo (gratis) se leen todos los días, así una pausa se ve al día siguiente y la regla pasa a la que sigue. Las
-    -- pausadas de esos productos, cada semana (por si vuelven).
-    with regla as (select producto_id, seguimiento_id from seguimiento_regla where organizacion_id = $1 and modo <> 'apagada'),
+    -- catálogo. Se leen cada «importantes_dias» si el producto tiene al menos «importante_usd» de stock a costo, y si no
+    -- cada «frecuencia_dias» (Fer, 14/12: leer todo todos los días costaba más de US$ 100 por mes).
+    with regla as (select r.producto_id, r.seguimiento_id,
+                          coalesce((select sum(st.cantidad * coalesce(va.costo_ultimo_usd, 0)) from stock st join variacion va on va.id = st.variacion_id
+                                     where va.producto_id = r.producto_id), 0) >= $9::numeric importante
+                     from seguimiento_regla r where r.organizacion_id = $1 and r.modo <> 'apagada'),
     rango as (select sp.id, row_number() over (partition by sp.producto_id order by sp.precio) n from seguimiento_pub sp join regla r on r.producto_id = sp.producto_id
                where sp.organizacion_id = $1 and sp.estado = 'activa' and sp.precio is not null and coalesce(sp.moneda, 'ARS') = 'ARS'
                  and not sp.excluido and not coalesce(sp.internacional, false) and sp.confirmada
-                 -- Las MLAU sin catálogo no se pueden leer (ML contesta 403): no ocupan lugar entre las 3 más baratas, si no
-                 -- las que sí se leen quedaban para cada 7 días y la regla se quedaba sin referencia (SKU03025, 10/12).
+                 -- Las MLAU sin catálogo no se pueden leer (ML contesta 403): no ocupan lugar entre las 3 más baratas.
                  and not (sp.item_id like 'MLAU%' and sp.catalogo_id is null)),
-    diaria as (select sp.id, sp.estado = 'pausada' pausada from seguimiento_pub sp join regla r on r.producto_id = sp.producto_id
-                where sp.organizacion_id = $1 and (sp.id = r.seguimiento_id or sp.catalogo_id is not null or sp.estado = 'pausada'
-                      or sp.id in (select id from rango where n <= 3)))
+    diaria as (select sp.id, r.importante from seguimiento_pub sp join regla r on r.producto_id = sp.producto_id
+                where sp.organizacion_id = $1 and sp.estado <> 'pausada'
+                  and (sp.id = r.seguimiento_id or sp.catalogo_id is not null or sp.id in (select id from rango where n <= 3)))
     select sp.id::int, sp.item_id, sp.catalogo_id, sp.permalink, sp.producto_id::int, sp.vendedor_id::float8 vendedor_id from seguimiento_pub sp
      left join diaria d on d.id = sp.id
      where sp.organizacion_id = $1 and ($2::bigint is null or sp.producto_id = $2) and ($5::bigint[] is null or sp.id = any($5::bigint[]))
-       -- Las pausadas de la competencia, cada «pausadas_dias» (Fer, 22/10); las de un producto con regla, cada 7 como mucho.
+       -- Las pausadas de la competencia, cada «pausadas_dias» (Fer, 22/10; también las de un producto con regla, 14/12).
        and ($3 or sp.leido_ts is null or sp.leido_ts < now() - make_interval(days => case
-              when sp.estado = 'pausada' then case when d.id is not null then least($7::int, 7) else $7::int end
-              when d.id is not null then 1 else $4::int end) + interval '2 hours')
+              when sp.estado = 'pausada' then $7::int
+              when d.importante then $10::int else $4::int end) + interval '2 hours')
        -- Lo que falló hace poco no se reintenta enseguida (salvo pedido a mano).
        and ($3 or sp.intento_ts is null or sp.intento_ts < now() - interval '20 hours')
        -- En la vuelta sola, las que cuestan (las comunes, con Apify) sólo de productos a la venta: con publicación activa
@@ -841,7 +851,7 @@ export async function leerSeguidas(org: string, o: { productoId?: number; todas?
             or exists (select 1 from producto p where p.id = sp.producto_id and ${SQL_A_LA_VENTA}))
        -- Pausada hace más de «pausadas_meses»: frenada hasta «Reanudar».
        and (not $6::boolean or not (sp.estado = 'pausada' and $8::int > 0 and sp.pausada_desde < now() - make_interval(months => $8::int)))
-     order by sp.leido_ts nulls first limit ${Math.max(1, Math.min(2000, Math.floor(o.max ?? 2000)))}`, [org, o.productoId ?? null, !!o.todas, frecuenciaDias, o.ids?.length ? o.ids : null, !o.productoId && !o.ids?.length, pausadasDias, pausadasMeses]);
+     order by sp.leido_ts nulls first limit ${Math.max(1, Math.min(2000, Math.floor(o.max ?? 2000)))}`, [org, o.productoId ?? null, !!o.todas, frecuenciaDias, o.ids?.length ? o.ids : null, !o.productoId && !o.ids?.length, pausadasDias, pausadasMeses, importanteUsd, importantesDias]);
   if (!seguidas.length) return { catalogo: 0, comunes: 0, sinPresupuesto: 0 };
   const cuenta = (await nuestras(org)).cuentas[0];
   // Las MLAU (productos de vendedor) no se leen con Apify: la API dice en qué catálogo compiten (si compiten).
