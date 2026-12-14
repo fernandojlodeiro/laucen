@@ -10,6 +10,7 @@ import type { Plan } from "@/lib/tienda/cuotas";
 import { rutaTienda, type Tienda } from "@/lib/tienda/tienda";
 import VideoTarjeta from "./VideoTarjeta";
 import { buscarProductos, POR_PAGINA, type Cucarda, type Filtros, type Orden, type Tarjeta } from "./catalogo";
+import ComprarListado from "./ComprarListado";
 
 // ── Estilos comunes ──────────────────────────────────────
 export const BOTON = "inline-flex items-center justify-center gap-2 rounded-md px-6 h-12 text-base font-semibold text-white bg-[var(--boton)] hover:bg-[var(--boton-hover)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors";
@@ -184,12 +185,18 @@ export const LlegaGratis = () => (
 
 const enlaceProducto = (t: Tienda, p: { id: number }) => rutaTienda(t, `/producto/${p.id}`);
 
-/** Tarjeta vertical (carruseles de la portada y vista en grilla). */
-export function TarjetaProducto({ t, p }: { t: Tienda; p: Tarjeta }) {
+/** «Agregar al carrito» con la cantidad, en los listados (Fer, 14/12): sin entrar al producto. */
+const comprarDe = (t: Tienda, p: Tarjeta, compacto?: boolean) => (
+  <ComprarListado slug={t.slug} productoId={p.id} variacionId={p.variacionId} stock={p.stock} variaciones={p.variaciones} preventa={!!p.preventa}
+    titulo={p.titulo} href={enlaceProducto(t, p)} carrito={rutaTienda(t, "/carrito")} checkout={rutaTienda(t, "/checkout")} compacto={compacto} />
+);
+
+/** Tarjeta vertical (carruseles de la portada y vista en grilla). Con `comprar`, abajo la cantidad y «Agregar al carrito». */
+export function TarjetaProducto({ t, p, comprar }: { t: Tienda; p: Tarjeta; comprar?: boolean }) {
   const sinStock = p.stock <= 0;
-  return (
+  const tarjeta = (
     <Link href={enlaceProducto(t, p)}
-      className="group flex h-full flex-col overflow-hidden rounded-md bg-white shadow-[0_1px_2px_0_rgba(0,0,0,.12)] transition-shadow hover:shadow-[0_7px_16px_0_rgba(0,0,0,.2)]">
+      className={`group flex flex-col overflow-hidden bg-white ${comprar ? "flex-1" : "h-full rounded-md shadow-[0_1px_2px_0_rgba(0,0,0,.12)] transition-shadow hover:shadow-[0_7px_16px_0_rgba(0,0,0,.2)]"}`}>
       <div className="relative aspect-square border-b border-[var(--linea)] bg-white">
         {p.video ? <VideoTarjeta video={p.video} foto={p.foto} alt={p.titulo} apagado={sinStock} />
           : p.foto
@@ -210,13 +217,20 @@ export function TarjetaProducto({ t, p }: { t: Tienda; p: Tarjeta }) {
       </div>
     </Link>
   );
+  if (!comprar) return tarjeta;
+  return (
+    <div data-tarjeta className="flex h-full flex-col overflow-hidden rounded-md bg-white shadow-[0_1px_2px_0_rgba(0,0,0,.12)] transition-shadow hover:shadow-[0_7px_16px_0_rgba(0,0,0,.2)]">
+      {tarjeta}
+      <div className="px-4 pb-4 [&>div]:mt-0 [&>a]:mt-0">{comprarDe(t, p, true)}</div>
+    </div>
+  );
 }
 
 /** Fila del listado (vista en lista): foto a la izquierda, datos a la derecha. */
-export function FilaProducto({ t, p }: { t: Tienda; p: Tarjeta }) {
+export function FilaProducto({ t, p, comprar }: { t: Tienda; p: Tarjeta; comprar?: boolean }) {
   const sinStock = p.stock <= 0;
   return (
-    <li className="flex gap-4 border-b border-[var(--linea)] p-4 last:border-b-0 sm:gap-6 sm:p-5">
+    <li data-tarjeta className="flex gap-4 border-b border-[var(--linea)] p-4 last:border-b-0 sm:gap-6 sm:p-5">
       <Link href={enlaceProducto(t, p)} className="block h-[120px] w-[120px] shrink-0 sm:h-[180px] sm:w-[180px]" tabIndex={-1} aria-hidden>
         {p.foto
           ? <img src={p.foto} alt="" loading="lazy" decoding="async" className={`h-full w-full object-contain ${sinStock ? "opacity-50" : ""}`} />
@@ -237,15 +251,16 @@ export function FilaProducto({ t, p }: { t: Tienda; p: Tarjeta }) {
         )}
         {sinStock ? <p className="text-sm text-[var(--texto-2)]">Sin stock</p>
           : !p.preventa && p.stock > 1 && p.stock <= 3 && <p className="text-xs text-[var(--texto-2)]">{`Últimas ${p.stock} disponibles`}</p>}
+        {comprar && comprarDe(t, p)}
       </div>
     </li>
   );
 }
 
-export function Grilla({ t, productos, columnas = "lg:grid-cols-4" }: { t: Tienda; productos: Tarjeta[]; columnas?: string }) {
+export function Grilla({ t, productos, columnas = "lg:grid-cols-4", comprar }: { t: Tienda; productos: Tarjeta[]; columnas?: string; comprar?: boolean }) {
   return (
     <div className={`grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4 ${columnas}`}>
-      {productos.map((p) => <TarjetaProducto key={p.id} t={t} p={p} />)}
+      {productos.map((p) => <TarjetaProducto key={p.id} t={t} p={p} comprar={comprar} />)}
     </div>
   );
 }
@@ -458,9 +473,9 @@ export async function Listado({ t, base, titulo, filtros, familiaEnRuta, migas }
               </ul>
             </div>
           ) : f.vista === "grilla" ? (
-            <Grilla t={t} productos={productos} columnas="lg:grid-cols-3 xl:grid-cols-4" />
+            <Grilla t={t} productos={productos} columnas="lg:grid-cols-3 xl:grid-cols-4" comprar />
           ) : (
-            <ul className={CAJA}>{productos.map((p) => <FilaProducto key={p.id} t={t} p={p} />)}</ul>
+            <ul className={CAJA}>{productos.map((p) => <FilaProducto key={p.id} t={t} p={p} comprar />)}</ul>
           )}
 
           {paginas > 1 && <Paginado pagina={f.pagina} paginas={paginas} ir={(n) => ir({ pagina: String(n) })} />}

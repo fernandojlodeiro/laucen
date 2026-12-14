@@ -78,6 +78,34 @@ export async function agregarAlCarrito(fd: FormData) {
   });
 }
 
+/** «Agregar al carrito» desde un listado (búsqueda, categoría; Fer, 14/12): suma sin salir de la pantalla y devuelve
+ *  cuántas unidades quedan en el carrito (el encabezado se vuelve a dibujar solo). Las mismas reglas que en la ficha. */
+export async function agregarDesdeListado(slug: string, productoId: number, variacionId: number, cantidadPedida: number):
+  Promise<{ ok: true; unidades: number; cantidad: number } | { error: string }> {
+  try {
+    const t = await tiendaDe(slug);
+    if (!abierta(t)) throw new ErrorErp("La tienda no está tomando pedidos en este momento.");
+    const cantidad = Math.min(999, Math.max(1, Math.trunc(Number(cantidadPedida)) || 1));
+    const v = await vendible(t, variacionId);
+    const delProducto = v && await una("select 1 from variacion where id = $1 and producto_id = $2", [variacionId, productoId]);
+    if (!v || !delProducto) throw new ErrorErp("Ese producto no está disponible.");
+    const carrito = await leerCarrito(t.slug);
+    const ya = carrito.find((l) => l.variacionId === variacionId)?.cantidad ?? 0;
+    if (v.disponible <= 0) throw new ErrorErp("Ese producto está sin stock.");
+    if (ya + cantidad > v.disponible) {
+      throw new ErrorErp(v.disponible === 1 ? "Queda 1 sola unidad." : `Quedan ${v.disponible} unidades${ya ? ` y ya tenés ${ya} en el carrito` : ""}.`);
+    }
+    await sumarAlCarrito(t.slug, variacionId, cantidad);
+    await registrarEvento(t.organizacionId, "carrito", { productoId });
+    await anotarEvento({ tipo: "carrito", moneda: t.moneda, valor: Math.round(Number(v.venta) * cantidad * 100) / 100,
+      items: [{ id: idCatalogo(v.sku, variacionId), nombre: v.titulo, precio: Number(v.venta), cantidad }] });
+    refrescar(t);
+    return { ok: true, unidades: carrito.reduce((n, l) => n + l.cantidad, 0) + cantidad, cantidad };
+  } catch (e) {
+    return { error: motivoErp(e) };
+  }
+}
+
 /** "Comprar ahora": lo mismo que agregar al carrito, pero sigue al checkout. */
 export async function comprarAhora(fd: FormData) {
   fd.set("ir", "checkout");

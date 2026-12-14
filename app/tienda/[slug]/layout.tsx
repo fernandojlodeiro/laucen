@@ -88,7 +88,7 @@ export default async function LayoutTienda({ children, params }: Props & { child
     </Link>
   );
   const carritoBoton = (
-    <Link href={r("/carrito")} aria-label={`Carrito: ${unidades} ${unidades === 1 ? "producto" : "productos"}`}
+    <Link href={r("/carrito")} data-carrito aria-label={`Carrito: ${unidades} ${unidades === 1 ? "producto" : "productos"}`}
       className="relative grid h-10 w-10 place-items-center text-[var(--marca-texto)]">
       <IconoCarrito clase="h-6 w-6" />
       {unidades > 0 && (

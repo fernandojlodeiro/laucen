@@ -29,7 +29,7 @@ export default function BarraInferior({ base, unidades }: { base: string; unidad
           const activo = x.activo(ruta, ofertas);
           return (
             <li key={x.nombre}>
-              <Link href={x.href} aria-current={activo ? "page" : undefined}
+              <Link href={x.href} aria-current={activo ? "page" : undefined} data-carrito={x.nombre === "Carrito" ? "" : undefined}
                 className={`relative flex flex-col items-center gap-0.5 py-1.5 text-[11px] ${activo ? "text-[var(--boton)]" : "text-[var(--texto-2)]"}`}>
                 <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden>{x.icono}</svg>
                 {x.nombre}
