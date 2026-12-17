@@ -195,7 +195,7 @@ En la pestaña IVA Ventas, elegí el **Canal**. Aparece la aclaración "Filtrado
 ### Subida automática al Drive
 Con Google Drive conectado y la ruta de la razón social cargada en [Configuración › Google Drive](/config/google-drive), los archivos se suben solos, a la madrugada (entre las 3 y las 5, después de leer las declaraciones del contador que haya en el Drive), a la carpeta del mes:
 - **El día 1 de cada mes**, el **libro entero del mes que terminó**: los 5 TXT del Libro de IVA Digital y las ventas por provincia. Si esa noche no se pudo (por ejemplo, el Drive estaba desconectado), se vuelve a intentar cada noche hasta que salga.
-- **Todas las noches**, los **3 archivos de compras** (COMPRAS_CBTE, COMPRAS_ALICUOTAS e IMPORTACIONES) de cada mes **todavía sin liquidar** (incluido el mes en curso), **sólo si cambiaron** desde la última vez que se subieron. Un mes sin ninguna compra no se sube.
+- **Todas las noches**, los **3 archivos de compras** (COMPRAS_CBTE, COMPRAS_ALICUOTAS e IMPORTACIONES) de cada mes **ya terminado y todavía sin liquidar**, **sólo si cambiaron** desde la última vez que se subieron. Un mes sin ninguna compra no se sube. **Mientras el mes está en curso no se sube nada**: su carpeta del Drive recibe los archivos recién el día 1 del mes siguiente.
 - Cuando el mes se liquida (se carga su declaración jurada de IVA), sus compras dejan de subirse: ya no pueden cambiar.
 - Cada subida, automática o a mano, queda en «Subidas al Drive» con fecha, hora y resultado.
 - Lo que se sube reemplaza al archivo del mismo nombre que ya estaba en la carpeta.
@@ -237,7 +237,7 @@ En el del mes de su fecha, si ese mes todavía no está liquidado (en la pestañ
 Si dice 🔒 liquidado, su mes del Libro de IVA ya tiene la declaración jurada de IVA cargada y no se toca. Corregila con una nota de crédito o de débito.
 
 **¿Tengo que mandar los archivos al Drive todos los meses?**
-No: el día 1 se sube solo el libro entero del mes que terminó, y las compras se van subiendo cada noche que cambian, hasta que el mes se liquida. Lo ves en «Subidas al Drive».
+No: el día 1 se sube solo el libro entero del mes que terminó, y después las compras se vuelven a subir cada noche que cambian, hasta que el mes se liquida. Mientras el mes está en curso no se sube nada. Lo ves en «Subidas al Drive».
 
 **¿De dónde sale la provincia de cada venta?**
 De la dirección de entrega del pedido; si no tiene, de la dirección del cliente; si no hay ninguna, se asigna a Córdoba (columna «Sin prov.»).

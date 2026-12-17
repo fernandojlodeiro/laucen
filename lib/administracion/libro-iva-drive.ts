@@ -3,9 +3,10 @@
 //
 //   · «todo»: los 5 TXT del Libro de IVA Digital + las ventas por provincia (Excel). Lo sube el botón «Mandar al Drive»
 //     y, solo, el día 1 de cada mes el del mes que terminó (si esa noche falla, se reintenta la siguiente).
-//   · «compras»: los 3 TXT de compras. Cada noche, de cada mes todavía sin liquidar (sin declaración jurada de IVA),
-//     se arman y se suben sólo si cambiaron desde la última subida (se compara su huella). Un mes liquidado ya no cambia
-//     (la traba de la base, db/impuestos.sql) y deja de subirse.
+//   · «compras»: los 3 TXT de compras. Cada noche, de cada mes ya cerrado y todavía sin liquidar (sin declaración jurada
+//     de IVA), se arman y se suben sólo si cambiaron desde la última subida (se compara su huella). El mes en curso no
+//     sube nada hasta que termina (Fer, 17/12: verlo en la carpeta del mes abierto confundía). Un mes liquidado ya no
+//     cambia (la traba de la base, db/impuestos.sql) y deja de subirse.
 
 import { createHash } from "node:crypto";
 import { consulta, una, ErrorErp } from "@/lib/erp/base";
@@ -100,11 +101,12 @@ export async function vueltaLibrosIva(hoy = hoyArgentina(), soloOrg: string | nu
         try { await mandarLibroAlDrive(org, e.id, mesPasado, "todo", "automatico"); hecho.push(`${e.nombre} ${mesPasado}: libro entero`); }
         catch (x) { hecho.push(`${e.nombre} ${mesPasado}: error ${x instanceof Error ? x.message : x}`); }
       }
-      // Compras: cada mes sin liquidar desde el último liquidado (hasta 3 meses para atrás), si cambiaron.
+      // Compras: cada mes cerrado sin liquidar desde el último liquidado (hasta 3 meses para atrás), si cambiaron. El mes
+      // en curso, no: sube entero el día 1 del mes siguiente.
       const ultimo = await una<{ periodo: string }>("select max(periodo) periodo from ddjj where organizacion_id = $1 and emisor_id = $2 and impuesto = 'iva'", [org, e.id]);
       let mes = ultimo?.periodo ? mesMas(ultimo.periodo, 1) : mesPasado;
       if (mes < mesMas(mesActual, -3)) mes = mesMas(mesActual, -3);
-      for (; mes <= mesActual; mes = mesMas(mes, 1)) {
+      for (; mes < mesActual; mes = mesMas(mes, 1)) {
         if (await una("select 1 from ddjj where organizacion_id = $1 and emisor_id = $2 and impuesto = 'iva' and periodo = $3", [org, e.id, mes])) continue;
         try {
           const { huella, comprasVacias } = await archivosDelMes(org, e.id, mes, "compras");

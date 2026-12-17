@@ -394,8 +394,8 @@ function SubidasDrive({ mes, envios, liquidacion, drive }: {
           </p>
         : <p className="text-[#5C6B76] mb-2">
             {drive
-              ? "Se suben solos: el día 1 del mes siguiente, el libro entero (los 5 archivos y las ventas por provincia); y cada noche, mientras el mes no esté liquidado, los 3 archivos de compras si cambiaron."
-              : "Con Google Drive conectado y la ruta de esta razón social cargada, se suben solos: el día 1 del mes siguiente el libro entero y cada noche las compras si cambiaron."}
+              ? "Se suben solos: el día 1 del mes siguiente, el libro entero (los 5 archivos y las ventas por provincia); y después, cada noche hasta que el mes se liquida, los 3 archivos de compras si cambiaron. Mientras el mes está en curso no se sube nada."
+              : "Con Google Drive conectado y la ruta de esta razón social cargada, se suben solos: el día 1 del mes siguiente el libro entero y, hasta que se liquida, cada noche las compras si cambiaron."}
           </p>}
       {envios.length === 0
         ? <p className="text-[#5C6B76]">Todavía no se subió nada de este mes.</p>
