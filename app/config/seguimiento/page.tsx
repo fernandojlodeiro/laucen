@@ -84,7 +84,7 @@ export default async function ConfigSeguimiento({ searchParams }: { searchParams
         <Dato etiqueta="Gastado este mes" numero>{usd(gasto)}</Dato>
         <Dato etiqueta="Queda del tope" numero>{usd(Math.max(0, c.topeUsd - gasto))}</Dato>
         <Dato etiqueta="Publicaciones seguidas" numero>{String(n?.total ?? 0)}</Dato>
-        <Dato etiqueta="De catálogo (gratis)" numero>{String(n?.catalogo ?? 0)}</Dato>
+        <Dato etiqueta="De catálogo" numero>{String(n?.catalogo ?? 0)}</Dato>
       </div>
     </Pantalla>
   );

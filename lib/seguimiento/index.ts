@@ -694,8 +694,10 @@ async function leerPaginasCatalogo(org: string, seguidas: Seguida[]): Promise<{ 
             await anotarLectura(org, s.id, "apify", { estado: "pausada" }, e.x);
             leidas++;
           } else {
-            // Compite pero no gana: ML no deja ver su precio. No cuenta para la regla (estado sin dato).
-            await consulta(`update seguimiento_pub set estado = 'sin_dato', intento_ts = now(),
+            // Compite pero no gana: ML no deja ver su precio. No cuenta para la regla (estado sin dato). Queda leída: la página
+            // se pagó y lo que había que saber se supo; vuelve a tocarle en su turno (3 o 7 días), no a las 20 horas (Fer, 21/12:
+            // releer cada día las que no ganan se llevaba casi todo el gasto del mes).
+            await consulta(`update seguimiento_pub set estado = 'sin_dato', leido_ts = now(), intento_ts = now(),
                                    error = 'No gana el catálogo: Mercado Libre ya no deja ver su precio (sólo el de la que gana).' where id = $1`, [s.id]);
           }
         }
@@ -751,7 +753,8 @@ async function grabarComunes(org: string, tanda: Seguida[], c: Awaited<ReturnTyp
     if (!e) {
       // Apify anduvo y ML no la devolvió: deja de contar (no figura) hasta que una lectura la vuelva a ver (Fer, 2/12: su
       // precio viejo no puede mover la regla). Si la falla fue de Apify, queda como estaba y se reintenta.
-      await consulta(`update seguimiento_pub set intento_ts = now(), error = $2,
+      // Si Apify anduvo, queda leída (se pagó): vuelve a intentarse en su turno, no a las 20 horas (Fer, 21/12).
+      await consulta(`update seguimiento_pub set intento_ts = now(), error = $2, leido_ts = case when $3 then now() else leido_ts end,
                              estado = case when $3 and estado in ('activa', 'sin_dato') then 'no_figura' else estado end where id = $1`,
         [s.id, c.error ? `No se pudo leer (${c.error.slice(0, 100)}).` : "Mercado Libre no devolvió esta publicación (puede estar terminada).", !c.error]);
       continue;
@@ -845,9 +848,10 @@ export async function leerSeguidas(org: string, o: { productoId?: number; todas?
               when d.importante then $10::int else $4::int end) + interval '2 hours')
        -- Lo que falló hace poco no se reintenta enseguida (salvo pedido a mano).
        and ($3 or sp.intento_ts is null or sp.intento_ts < now() - interval '20 hours')
-       -- En la vuelta sola, las que cuestan (las comunes, con Apify) sólo de productos a la venta: con publicación activa
-       -- en Mercado Libre y stock disponible (Fer, 22/10). Las de catálogo y MLAU se leen gratis por la API.
-       and (not $6::boolean or sp.catalogo_id is not null or sp.item_id like 'MLAU%'
+       -- En la vuelta sola, sólo de productos a la venta: con publicación activa en Mercado Libre y stock disponible (Fer, 22/10).
+       -- Las de catálogo también (Fer, 21/12): desde el 23/11 se leen con Apify por la página del catálogo, ya no gratis por la API.
+       -- Las MLAU sin catálogo, sí: se leen gratis por la API.
+       and (not $6::boolean or (sp.item_id like 'MLAU%' and sp.catalogo_id is null)
             or exists (select 1 from producto p where p.id = sp.producto_id and ${SQL_A_LA_VENTA}))
        -- Pausada hace más de «pausadas_meses»: frenada hasta «Reanudar».
        and (not $6::boolean or not (sp.estado = 'pausada' and $8::int > 0 and sp.pausada_desde < now() - make_interval(months => $8::int)))

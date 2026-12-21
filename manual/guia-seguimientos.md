@@ -76,7 +76,7 @@ Lo que la regla deja esperando en «Proponer» se ve, de todos los productos jun
 - El cuadro grande de la regla dice, con la regla apagada, cuántos pesos (y qué porcentaje) está tu Clásica más arriba o más abajo que la referencia; «igual que la referencia» sólo si es el mismo precio.
 - Las que siguió sola la búsqueda de precio de mercado llevan **🤖 Automática · sin revisar** y no cuentan hasta tildar **Revisada**. Las importadas de otro sistema o agregadas a mano ya vienen revisadas, pero conviene mirarlas igual antes de prender la regla.
 - Las publicaciones terminadas se dejan de seguir solas.
-- Las comunes se releen solas sólo en productos a la venta (con publicación activa y stock); las de un producto pausado quedan con su último precio hasta que se toca **Leer ahora**.
+- Las seguidas se releen solas sólo en productos a la venta (con publicación activa y stock); las de un producto pausado quedan con su último precio hasta que se toca **Leer ahora**.
 
 ## Relacionado
 
