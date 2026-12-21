@@ -19,13 +19,14 @@ Menú **Configuración › Seguimiento de publicaciones**.
 
 - **Leer cada (días)**: de entrada, 7.
 - **Tope de gasto por mes (US$)**: de entrada, 30.
+- **El mes de gasto empieza el día**: el día en que arranca el período de facturación de Apify (de entrada, 1). Así lo gastado que muestra esta pantalla coincide con lo que dice Apify.
 - **No compite si tarda más de (días)**: de entrada, 10.
 - **Seguir solas por producto**: de entrada, 8. Cuántas publicaciones que la IA juzga iguales al producto sigue sola, en cada producto, la búsqueda de precio de mercado (0 = ninguna).
 - **Con mucho stock: leer cada (días)**: de entrada, 3. En un producto con la regla de precio prendida y mucho stock, cada cuánto se leen las publicaciones que usa la regla.
 - **Mucho stock desde (US$ a costo)**: de entrada, 100. Desde cuánto stock (unidades por su costo en dólares) un producto se lee más seguido.
 - **Pausadas: leer cada (días)**: de entrada, 30. Cada cuánto se relee una publicación de la competencia que está pausada.
 - **Pausadas: dejar de leer después de (meses)**: de entrada, 3. Cuando una publicación de la competencia lleva pausada más que eso, deja de releerse sola (0 = nunca deja).
-- Abajo: **Gastado este mes**, **Queda del tope**, **Publicaciones seguidas** y cuántas son **De catálogo**.
+- Abajo: **Gastado desde el** (el día en que arrancó el mes de gasto), **Queda del tope**, **Publicaciones seguidas** y cuántas son **De catálogo**.
 
 ## Cómo se hace
 
@@ -42,7 +43,7 @@ Menú **Configuración › Seguimiento de publicaciones**.
 - **Las pausadas de la competencia**: una publicación de otro vendedor que está pausada se relee cada **Pausadas: leer cada** días (no cada **Leer cada**), por si la reactiva. Cuando lleva pausada más de los meses elegidos, **deja de releerse sola**: en la pestaña Seguimiento del producto dice «⏸ No se relee: pausada hace más de N meses» con el botón **Reanudar**, que la lee en el momento y vuelve a contar los meses desde ese día. Si en una lectura aparece activa otra vez, vuelve a leerse como las demás. Los meses se cuentan desde la primera lectura en que figuró pausada.
 - **Las terminadas se dejan de seguir solas**: si al leer una publicación de la competencia Mercado Libre dice que está terminada, se borra del seguimiento (una publicación terminada no se reactiva).
 - **Qué cuesta y qué no**: las publicaciones y las **búsquedas** se leen con un servicio externo que cobra: unos US$ 0,10 por búsqueda de 50 resultados y menos de un centavo de dólar por publicación leída. Las que compiten en un **producto de catálogo** se leen por la página del catálogo, una vez por catálogo. Una publicación que se intentó leer y no se pudo (no gana el catálogo, Mercado Libre no la devolvió) cuenta como leída: se vuelve a intentar en su turno, no al día siguiente.
-- **El tope**: al llegar al tope del mes, se deja de leer y de buscar hasta el mes siguiente. El mes se cuenta en hora argentina.
+- **El tope**: al llegar al tope del mes, se deja de leer y de buscar hasta el mes siguiente. El mes de gasto va del día elegido al día anterior del mes siguiente, en hora UTC (la que usa Apify).
 - **Tiempo de entrega**: de cada publicación ajena se calcula en cuántos días llega a un código postal de Capital Federal (la opción de envío más rápida, como la informa Mercado Libre; sin costo). Si tarda más que los días elegidos, **no compite**: en la búsqueda queda escondida (con una caja para mostrarla) y en las seguidas el plazo se ve en rojo. Sirve para separar, por ejemplo, las que se traen por encargo y tardan semanas.
 - Si una lectura falla, se reintenta al día siguiente.
 - **Seguir solas**: la búsqueda de precio de mercado ([Sugerencia de compra](/compras/sugerencia)) sigue, en cada producto, las publicaciones más baratas de las que la IA juzga iguales, hasta la cantidad elegida. Quedan **sin confirmar** (no cuentan para la regla de precio) hasta que una persona las revisa en la pestaña Seguimiento del producto. Las que ya se seguían no se tocan. Para ver lo que falta revisar: [Seguimientos](/catalogo/seguimientos).

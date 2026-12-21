@@ -29,11 +29,14 @@ const POR_RESULTADO = { busqueda: 0.0012, lectura: 0.004 };
  *  `pausadasDias`, y después de `pausadasMeses` pausada deja de releerse sola hasta que alguien toca «Reanudar» (0 = nunca deja). */
 /** `importantesDias` / `importanteUsd` (Fer, 14/12): en un producto con la regla de precio prendida y al menos `importanteUsd`
  *  de stock (a costo), las seguidas que usa la regla se leen cada `importantesDias`; en los demás, cada `frecuenciaDias`. */
-export type ConfigSeguimiento = { frecuenciaDias: number; topeUsd: number; demoraDias: number; autoMax: number; pausadasDias: number; pausadasMeses: number; importantesDias: number; importanteUsd: number };
-export const CONFIG_DEFECTO: ConfigSeguimiento = { frecuenciaDias: 7, topeUsd: 30, demoraDias: 10, autoMax: 8, pausadasDias: 30, pausadasMeses: 3, importantesDias: 3, importanteUsd: 100 };
+export type ConfigSeguimiento = { frecuenciaDias: number; topeUsd: number; demoraDias: number; autoMax: number; pausadasDias: number; pausadasMeses: number; importantesDias: number; importanteUsd: number;
+  /** Día en que arranca el mes de gasto (Fer, 21/12): el del período de facturación de Apify, en hora UTC, para que el tope
+   *  cuente lo mismo que Apify. 1 = mes calendario. */
+  diaCorte: number };
+export const CONFIG_DEFECTO: ConfigSeguimiento = { frecuenciaDias: 7, topeUsd: 30, demoraDias: 10, autoMax: 8, pausadasDias: 30, pausadasMeses: 3, importantesDias: 3, importanteUsd: 100, diaCorte: 1 };
 
 export async function configSeguimiento(org: string): Promise<ConfigSeguimiento> {
-  const r = await una<{ valor: { frecuencia_dias?: number; tope_usd?: number; demora_dias?: number; auto_max?: number; pausadas_dias?: number; pausadas_meses?: number; importantes_dias?: number; importante_usd?: number } }>(
+  const r = await una<{ valor: { frecuencia_dias?: number; tope_usd?: number; demora_dias?: number; auto_max?: number; pausadas_dias?: number; pausadas_meses?: number; importantes_dias?: number; importante_usd?: number; dia_corte?: number } }>(
     "select valor from config_org where organizacion_id = $1 and clave = 'seguimiento'", [org]).catch(() => null);
   return {
     frecuenciaDias: Number(r?.valor?.frecuencia_dias) > 0 ? Number(r!.valor.frecuencia_dias) : CONFIG_DEFECTO.frecuenciaDias,
@@ -44,6 +47,7 @@ export async function configSeguimiento(org: string): Promise<ConfigSeguimiento>
     pausadasMeses: r?.valor?.pausadas_meses != null && Number(r.valor.pausadas_meses) >= 0 ? Number(r.valor.pausadas_meses) : CONFIG_DEFECTO.pausadasMeses,
     importantesDias: Number(r?.valor?.importantes_dias) > 0 ? Number(r!.valor.importantes_dias) : CONFIG_DEFECTO.importantesDias,
     importanteUsd: r?.valor?.importante_usd != null && Number(r.valor.importante_usd) >= 0 ? Number(r.valor.importante_usd) : CONFIG_DEFECTO.importanteUsd,
+    diaCorte: Number.isInteger(Number(r?.valor?.dia_corte)) && Number(r!.valor.dia_corte) >= 1 && Number(r!.valor.dia_corte) <= 28 ? Number(r!.valor.dia_corte) : CONFIG_DEFECTO.diaCorte,
   };
 }
 
@@ -56,18 +60,27 @@ export async function guardarConfigSeguimiento(org: string, c: ConfigSeguimiento
   if (!Number.isInteger(c.pausadasMeses) || c.pausadasMeses < 0 || c.pausadasMeses > 36) throw new ErrorErp("«Pausadas: dejar de leer después de»: de 0 a 36 meses (0 = nunca).");
   if (!Number.isInteger(c.importantesDias) || c.importantesDias < 1 || c.importantesDias > c.frecuenciaDias) throw new ErrorErp("«Con mucho stock: leer cada»: de 1 día a lo de «Leer cada».");
   if (!(c.importanteUsd >= 0) || c.importanteUsd > 1_000_000) throw new ErrorErp("«Mucho stock desde»: de US$ 0 en adelante.");
+  if (!Number.isInteger(c.diaCorte) || c.diaCorte < 1 || c.diaCorte > 28) throw new ErrorErp("«El mes de gasto empieza el día»: del 1 al 28.");
   if (c.frecuenciaDias + 1 > DIAS_VIGENCIA) throw new ErrorErp(`«Leer cada» va hasta ${DIAS_VIGENCIA - 1} días: la regla de precio usa lecturas de hasta ${DIAS_VIGENCIA} días.`);
   await consulta(`
     insert into config_org (organizacion_id, clave, valor) values ($1, 'seguimiento', $2::jsonb)
     on conflict (coalesce(organizacion_id, ''), clave) do update set valor = excluded.valor, actualizado_ts = now()`,
-    [org, JSON.stringify({ frecuencia_dias: c.frecuenciaDias, tope_usd: c.topeUsd, demora_dias: c.demoraDias, auto_max: c.autoMax, pausadas_dias: c.pausadasDias, pausadas_meses: c.pausadasMeses, importantes_dias: c.importantesDias, importante_usd: c.importanteUsd })]);
+    [org, JSON.stringify({ frecuencia_dias: c.frecuenciaDias, tope_usd: c.topeUsd, demora_dias: c.demoraDias, auto_max: c.autoMax, pausadas_dias: c.pausadasDias, pausadas_meses: c.pausadasMeses, importantes_dias: c.importantesDias, importante_usd: c.importanteUsd, dia_corte: c.diaCorte })]);
 }
 
-/** Lo gastado en Apify por el seguimiento este mes (hora argentina). */
+/** Desde cuándo cuenta el mes de gasto: el último día «diaCorte» a las 0 h UTC, como el período de facturación de Apify. Pura. */
+export function inicioPeriodo(ahora: Date, diaCorte: number): Date {
+  const a = ahora.getUTCFullYear(), m = ahora.getUTCMonth();
+  const este = new Date(Date.UTC(a, m, diaCorte));
+  return ahora >= este ? este : new Date(Date.UTC(a, m - 1, diaCorte));
+}
+
+/** Lo gastado en Apify por el seguimiento en el mes de gasto (desde `inicioPeriodo`). */
 export async function gastoDelMes(org: string): Promise<number> {
+  const { diaCorte } = await configSeguimiento(org);
   const r = await una<{ usd: number }>(`
-    select coalesce(sum(costo_usd), 0)::float8 usd from seguimiento_corrida
-     where organizacion_id = $1 and ts >= date_trunc('month', now() at time zone 'America/Argentina/Buenos_Aires') at time zone 'America/Argentina/Buenos_Aires'`, [org]);
+    select coalesce(sum(costo_usd), 0)::float8 usd from seguimiento_corrida where organizacion_id = $1 and ts >= $2`,
+    [org, inicioPeriodo(new Date(), diaCorte).toISOString()]);
   return Number(r?.usd ?? 0);
 }
 
