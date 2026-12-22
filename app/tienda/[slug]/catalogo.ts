@@ -72,7 +72,7 @@ export type ProductoBase = {
   texto: string;
   /** Preventa (lib/preventa): sin stock, viene en una orden de compra publicada en la web. `stock` es el cupo y
    *  `venta`, el precio de preventa. */
-  preventa?: { llegada: string; codigo: string } | null;
+  preventa?: { llegada: string; codigo: string; pct: number } | null;
 };
 
 /** `tabla`: los precios salen de precio_web (ya calculados, lib/tienda/precio-web.ts); si no, la cuenta en vivo.
@@ -191,7 +191,7 @@ export const catalogoDe = cache(async (t: Tienda): Promise<ProductoBase[]> => {
     if (!x || p.stock > 0) return p;
     const factor = 1 - x.descuentoPct / 100;
     const r = (n: number) => (t.moneda === "USD" ? Math.round(n * factor * 100) / 100 : Math.round(n * factor));
-    return { ...p, stock: x.cupo, venta: r(p.venta), ventaMax: r(p.ventaMax), variacionId: x.variacionId, preventa: { llegada: x.llegada, codigo: x.codigo } };
+    return { ...p, stock: x.cupo, venta: r(p.venta), ventaMax: r(p.ventaMax), variacionId: x.variacionId, preventa: { llegada: x.llegada, codigo: x.codigo, pct: x.descuentoPct } };
   }) : todos;
   return conPreventa.filter(vendibleEnLaWeb);
 });

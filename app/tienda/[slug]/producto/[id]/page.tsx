@@ -24,7 +24,7 @@ import { EventoPublicidad } from "../../Publicidad";
 import { nombreTienda, rutaTienda, type Tienda } from "@/lib/tienda/tienda";
 import { abierta, arbolDe, aTarjetas, cargarTienda, catalogoDe, cucardasDe, envioDe, envioGratis } from "../../catalogo";
 import {
-  Aviso, AvisosUrl, BOTON, BOTON_SUAVE, CAJA, Etiquetas, EtiquetaPreventa, IconoCamion, IconoEscudo, IconoTienda, IconoVuelta, HastaCuotas, LineaContado, LineaCuotas, LINK, Migas, Monto, Precio, PrecioSegunPago, TarjetaProducto,
+  Aviso, AvisosUrl, BOTON, BOTON_SUAVE, CAJA, Etiquetas, EtiquetaPreventa, DescuentoPreventa, IconoCamion, IconoEscudo, IconoTienda, IconoVuelta, HastaCuotas, LineaContado, LineaCuotas, LINK, Migas, Monto, Precio, PrecioSegunPago, TarjetaProducto,
 } from "../../piezas";
 import { agregarAlCarrito, comprarAhora } from "../../acciones";
 import Carrusel from "../../Carrusel";
@@ -38,7 +38,7 @@ type Props = { params: Promise<{ slug: string; id: string }>; searchParams: Prom
 
 type Variacion = { id: number; titulo: string; orden: number; lista: number; venta: number; disponible: number; sku: string | null; codigoBarras: string | null; atributos: Record<string, string>;
   /** Preventa (lib/preventa): sin stock, llega en una orden publicada en la web; `disponible` es el cupo y `venta`, el precio de preventa. */
-  preventa: { llegada: string; codigo: string } | null };
+  preventa: { llegada: string; codigo: string; pct: number; antes: number } | null };
 
 async function ficha(t: Tienda, productoId: number) {
   const org = t.organizacionId;
@@ -65,7 +65,7 @@ async function ficha(t: Tienda, productoId: number) {
     if (!o) return { ...f, preventa: null };
     const factor = 1 - o.descuentoPct / 100;
     const venta = t.moneda === "USD" ? Math.round(Number(f.venta) * factor * 100) / 100 : Math.round(Number(f.venta) * factor);
-    return { ...f, venta: String(venta), disponible: o.cupo, preventa: { llegada: o.llegada, codigo: o.codigo } };
+    return { ...f, venta: String(venta), disponible: o.cupo, preventa: { llegada: o.llegada, codigo: o.codigo, pct: o.descuentoPct, antes: Number(f.venta) } };
   });
   if (!vendibles.length) return null; // ninguna variación activa con precio y stock (o preventa): no está en la web
   const ids = vendibles.map((f) => f.id);
@@ -214,8 +214,9 @@ export default async function Producto({ params, searchParams }: Props) {
               {!v ? <Aviso>Este producto no está disponible por ahora.</Aviso> : (
                 <>
                   <div className="space-y-1">
-                    {v.preventa && <EtiquetaPreventa llegada={v.preventa.llegada} grande />}
+                    {v.preventa && <EtiquetaPreventa llegada={v.preventa.llegada} pct={v.preventa.pct} grande />}
                     <Precio lista={v.lista} venta={v.venta} moneda={t.moneda} grande />
+                    {v.preventa && <DescuentoPreventa pct={v.preventa.pct} antes={v.preventa.antes} venta={v.venta} moneda={t.moneda} llegada={v.preventa.llegada} />}
                     <LineaCuotas plan={plan} venta={v.venta} moneda={t.moneda} className="text-base" />
                     <LineaContado contado={contado ? { precio: Math.round(v.venta * (1 - contado.pct / 100) * 100) / 100, texto: contado.texto } : null} moneda={t.moneda} className="mt-1 inline-block text-base" />
                     {cuotasMp && <p><HastaCuotas cuotas={cuotasMp} /></p>}

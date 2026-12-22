@@ -12,7 +12,7 @@ import { consulta, una, ErrorErp } from "@/lib/erp/base";
 import { crearPedido } from "@/lib/pedidos";
 import { sucursalesOca } from "@/lib/oca/envios";
 import { sucursalesAndreani } from "@/lib/andreani/envios";
-import { cotizar, type LineaCarrito } from "@/lib/tienda/cotizar";
+import { cotizar, type LineaCarrito, ahorroPreventa } from "@/lib/tienda/cotizar";
 import { mediosActivos, tipoBase } from "@/lib/tienda/medios";
 import { planesDelCarrito } from "@/lib/tienda/cuotas";
 import { codigoPayway, financiacionTienda, marcasPermitidas, planesDisponibles, MARCAS_DEBITO } from "@/lib/tienda/financiacion";
@@ -136,6 +136,8 @@ export async function comprar(t: Tienda, d: DatosCompra, op: { clienteId?: numbe
     // (se la encuentra por el CUIT) con otro mail: los avisos del pedido van a lo que escribió el comprador
     // (Fer, 25/10: con el CUIT de Virtual Argentina, el mail le llegaba a otra persona).
     datos_externos: { tienda: { descuentos: cot.descuentos, medio: tipoBase(d.medio), subtotal: cot.subtotal, dominio: t.dominio,
+      // El ahorro por preventa queda anotado para mostrarlo en la página del pedido y en el mail.
+      preventa_ahorro: ahorroPreventa(cot.lineas),
       contacto: { nombre: d.cliente.nombre.trim(), email: d.cliente.email.trim().toLowerCase(), telefono: d.cliente.telefono?.trim() || null,
         factura_mail: d.cliente.facturaPorMail ?? true, factura_whatsapp: d.cliente.facturaPorWhatsapp ?? false },
       ...(d.medio === "payway_debito" ? { debito: true } : {}), ...(cot.cuotas ? { cuotas: cot.cuotas.elegidas } : {}) } },

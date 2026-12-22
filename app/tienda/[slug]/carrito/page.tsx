@@ -10,6 +10,7 @@ import { leerCarrito } from "@/lib/tienda/carrito";
 import { cotizar, type Cotizacion } from "@/lib/tienda/cotizar";
 import { rutaTienda } from "@/lib/tienda/tienda";
 import { abierta, cargarTienda, envioDe } from "../catalogo";
+import { ahorroPreventa } from "@/lib/tienda/cotizar";
 import { Aviso, AvisosUrl, BOTON, BOTON_SUAVE, CAJA, IconoCarrito, IconoTacho, Monto, EtiquetaPreventa } from "../piezas";
 import AlInicio from "./AlInicio";
 import { cambiarCantidad } from "../acciones";
@@ -88,7 +89,10 @@ export default async function Carrito({ params, searchParams }: Props) {
                       <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-start">
                         <div className="min-w-0 flex-1">
                           <Link href={href} className="line-clamp-2 text-sm font-semibold text-[var(--texto)] hover:text-[var(--boton)] sm:text-base">{l.titulo}</Link>
-                          {l.preventa && <div className="mt-1"><EtiquetaPreventa llegada={l.preventa.llegada} /></div>}
+                          {l.preventa && <div className="mt-1"><EtiquetaPreventa llegada={l.preventa.llegada} pct={l.preventa.descuentoPct} /></div>}
+                          {l.preventa && l.preventa.antesUnit > l.ventaUnit && (
+                            <p className="mt-1 text-sm font-semibold text-[#6D28D9]">Ahorrás <Monto n={(l.preventa.antesUnit - l.ventaUnit) * l.cantidad} moneda={m} className="align-baseline" /> por comprarlo en preventa (hasta que llegue a stock).</p>
+                          )}
                           <div className="mt-2">
                             {boton(l.variacionId, 0, <><IconoTacho /> Eliminar</>, "Eliminar del carrito",
                               "inline-flex items-center gap-1 text-sm text-[var(--boton)] hover:text-[var(--boton-hover)]")}
@@ -137,7 +141,12 @@ export default async function Carrito({ params, searchParams }: Props) {
           <aside className={`${CAJA} lg:sticky lg:top-4`}>
             <h2 className="border-b border-[var(--linea)] px-6 py-4 text-base font-semibold text-[var(--texto)]">Resumen de compra</h2>
             <div className="space-y-3 px-6 py-5 text-sm text-[var(--texto)]">
-              <div className="flex justify-between gap-2"><span>{unidades === 1 ? "Producto" : `Productos (${unidades})`}</span><Monto n={cot.subtotal} moneda={m} /></div>
+              <div className="flex justify-between gap-2"><span>{unidades === 1 ? "Producto" : `Productos (${unidades})`}</span><Monto n={cot.subtotal + (ahorroPreventa(cot.lineas)?.importe ?? 0)} moneda={m} /></div>
+              {(() => { const a = ahorroPreventa(cot.lineas); return a && (
+                <div className="flex justify-between gap-2 font-semibold text-[#6D28D9]">
+                  <span>Descuento por preventa{a.pct != null ? ` (${a.pct.toLocaleString("es-AR")} %)` : ""}</span><span className="tabular-nums">− <Monto n={a.importe} moneda={m} /></span>
+                </div>
+              ); })()}
               {cot.descuentos.map((d) => (
                 <div key={d.nombre} className="flex justify-between gap-2 text-[var(--verde)]">
                   <span>{d.nombre}</span><span className="tabular-nums">{d.importe ? <>− <Monto n={d.importe} moneda={m} /></> : "Envío bonificado"}</span>

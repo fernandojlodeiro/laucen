@@ -4,6 +4,7 @@
 
 import { consulta } from "@/lib/erp/base";
 import { cotizar } from "@/lib/tienda/cotizar";
+import { ahorroPreventa } from "@/lib/tienda/cotizar";
 import type { LineaCarrito } from "@/lib/tienda/cotizar";
 import type { Tienda } from "@/lib/tienda/tienda";
 import { configPreventa } from "@/lib/preventa";
@@ -35,6 +36,8 @@ export type Resumen = {
   /** Planes de cuotas de la compra con tarjeta de crédito (esquema de cuotas prendido), o null. */
   cuotas: { planes: { cuotas: number; interes_pct: number }[]; productos: number; descuentoPorCuotas: Record<number, number>; elegidas: number } | null;
   /** Preventa: cuándo llega, si se mezcla con productos en stock (dos pedidos, se paga todo) y la seña posible. */
+  /** Lo que se ahorra por comprar en preventa (ya está descontado en el subtotal: se muestra aparte). */
+  ahorroPreventa: { importe: number; pct: number | null } | null;
   preventa: { llegada: string; mezcla: boolean; variasOrdenes: boolean; senaPct: number; sena: number } | null;
 };
 
@@ -56,7 +59,7 @@ export async function resumir(t: Tienda, carrito: LineaCarrito[], e: Eleccion, m
   }));
   return {
     lineas: cot.lineas.map((l) => ({ variacionId: l.variacionId, titulo: l.titulo, foto: l.foto, cantidad: l.cantidad, subtotal: Math.round(l.ventaUnit * l.cantidad * 100) / 100 })),
-    subtotal: cot.subtotal, descuentos: cot.descuentos,
+    subtotal: cot.subtotal, descuentos: cot.descuentos, ahorroPreventa: ahorroPreventa(cot.lineas),
     envio: cot.envio ? { nombre: cot.envio.nombre, costo: cot.envio.costo, bonificado: cot.envio.bonificado, aConvenir: cot.envio.aConvenir, sinCp: cot.envio.sinCp } : null,
     total: cot.total, sinStock: cot.sinStock, costos, moneda: t.moneda, cuotas: cot.cuotas,
     preventa: cot.preventa ? await (async () => {

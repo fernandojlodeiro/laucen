@@ -107,10 +107,11 @@ export default async function PaginaPedido({ params, searchParams }: Props) {
   const marcas = MARCAS_PAYWAY.filter((x) => permitida(x.id));
   const cambio = pendiente ? await opcionesDePago(t, codigo) : null;
   // Preventa (Fer, 5/11): la seña o el saldo; y, en una compra que se partió en dos, lo que se paga junto.
-  const pv = await una<{ orden: number | null; llegada: string | null; cubierto: boolean; saldo_hasta: string | null; sena: number | null; cobrado: number }>(`
+  const pv = await una<{ orden: number | null; llegada: string | null; cubierto: boolean; saldo_hasta: string | null; sena: number | null; cobrado: number; ahorro: { importe: number; pct: number | null } | null }>(`
     select preventa_orden_id::int orden, to_char(preventa_llegada, 'DD/MM/YYYY') llegada, preventa_cubierto_ts is not null cubierto,
            to_char(preventa_saldo_hasta, 'DD/MM') saldo_hasta, preventa_sena_ars::float8 sena,
-           coalesce((select sum(importe_ars) from pago where pedido_id = $1 and estado = 'aprobado'), 0)::float8 cobrado
+           coalesce((select sum(importe_ars) from pago where pedido_id = $1 and estado = 'aprobado'), 0)::float8 cobrado,
+           datos_externos #> '{tienda,preventa_ahorro}' ahorro
       from pedido where id = $1`, [p.id]);
   const aPagar = pendiente ? await importeAPagar(t.organizacionId, p.id) : null;
   const monto = aPagar?.importe || Number(p.total);
@@ -169,6 +170,12 @@ export default async function PaginaPedido({ params, searchParams }: Props) {
           </p>
         )}
       </div>
+
+      {!!pv?.ahorro?.importe && (
+        <p className="rounded-md border-2 border-[#6D28D9] bg-[#F5F3FF] p-4 text-sm font-bold text-[#6D28D9]">
+          Descuento por preventa{pv.ahorro.pct != null ? ` del ${pv.ahorro.pct.toLocaleString("es-AR")} %` : ""}: ahorraste {formatear(pv.ahorro.importe, m)}.
+        </p>
+      )}
 
       {pv?.orden && (
         <section className="space-y-1 rounded-md border border-[#6D28D9]/30 bg-[#F5F3FF] p-4 text-sm sm:p-5">

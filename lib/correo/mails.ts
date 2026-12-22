@@ -109,12 +109,14 @@ export async function mailPedido(org: string, pedidoId: number, tipo: "pagado" |
     const reserva = tarjeta ? null : await reservaLegible(p.id);
     // Preventa (Fer, 5/11): la fecha aproximada y, si eligió seña, lo que tiene que pagar ahora.
     const pv = await una<{ llegada: string | null }>("select to_char(preventa_llegada, 'DD/MM') llegada from pedido where id = $1 and preventa_orden_id is not null", [p.id]);
+    const ahorroPv = (await una<{ a: { importe: number; pct: number | null } | null }>("select datos_externos #> '{tienda,preventa_ahorro}' a from pedido where id = $1", [p.id]))?.a;
     const { importeAPagar } = await import("@/lib/tienda/pagos/confirmar");
     const aPagar = await importeAPagar(org, p.id);
     asunto = `Recibimos tu pedido #${p.id}${pv ? " (preventa)" : ""}`;
     titulo = "¡Recibimos tu pedido!";
     cuerpo = `<p>${saludo(p.nombre)} gracias por tu compra en ${escapar(marca.nombre)}. Este es tu pedido <b>#${p.id}</b>:</p>${tablaLineas(lineas, p)}
       ${pv ? `<p style="background:#F5F3FF;border:1px solid #DDD6FE;border-radius:8px;padding:10px"><b>PREVENTA — llega aprox. el ${escapar(pv.llegada ?? "—")}.</b> Te avisamos apenas llegue${aPagar.sena ? " para que pagues el saldo" : ""}.</p>` : ""}
+      ${ahorroPv?.importe ? `<p style="color:#6D28D9"><b>Descuento por preventa${ahorroPv.pct != null ? ` del ${ahorroPv.pct.toLocaleString("es-AR")} %` : ""}: ahorraste ${escapar(formatear(ahorroPv.importe, p.moneda))}.</b></p>` : ""}
       ${medio ? `<p>Medio de pago: <b>${escapar(medio.nombre)}</b>.</p>` : ""}
       ${reserva ? `<p>Te guardamos los productos hasta <b>${escapar(reserva)}</b>.</p>` : ""}
       ${p.medio === "transferencia" ? bloqueTransferencia(aPagar.importe || Number(p.total), p.moneda, cuentasDe(medio?.cuentas), conEnvio(p.metodo_tipo) ? null : medio?.instrucciones ?? null, marca.color) : ""}

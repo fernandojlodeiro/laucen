@@ -205,7 +205,7 @@ export function TarjetaProducto({ t, p, comprar }: { t: Tienda; p: Tarjeta; comp
       </div>
       <div className="flex flex-1 flex-col gap-1 p-4 pt-3">
         <Etiquetas lista={p.cucardas} masVendido={p.masVendido} />
-        {p.preventa && <EtiquetaPreventa llegada={p.preventa.llegada} />}
+        {p.preventa && <EtiquetaPreventa llegada={p.preventa.llegada} pct={p.preventa.pct} />}
         <h3 className="line-clamp-3 text-sm leading-[1.3] text-[var(--texto)] group-hover:text-[var(--boton)]">{p.titulo}</h3>
         <div className="mt-1"><Precio lista={p.lista} venta={p.venta} moneda={t.moneda} desde={p.ventaMax > p.venta} /></div>
         <LineaCuotas plan={p.plan} venta={p.venta} moneda={t.moneda} className="text-sm" />
@@ -238,7 +238,7 @@ export function FilaProducto({ t, p, comprar }: { t: Tienda; p: Tarjeta; comprar
       </Link>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <Etiquetas lista={p.cucardas} masVendido={p.masVendido} />
-        {p.preventa && <EtiquetaPreventa llegada={p.preventa.llegada} />}
+        {p.preventa && <EtiquetaPreventa llegada={p.preventa.llegada} pct={p.preventa.pct} />}
         <h2 className="text-base font-normal leading-snug text-[var(--texto)] sm:text-lg">
           <Link href={enlaceProducto(t, p)} className="line-clamp-2 hover:text-[var(--boton)]">{p.titulo}</Link>
         </h2>
@@ -526,12 +526,28 @@ export const IconoWhatsapp = ({ clase = "h-7 w-7" }: { clase?: string }) => (
   </svg>
 );
 
+const numeroPct = (x: number) => x.toLocaleString("es-AR", { maximumFractionDigits: 1 });
+
+/** El descuento por preventa, destacado (pedido de Fer, 22/12): el %, cuánto se ahorra, hasta cuándo vale y que se suma
+ *  a los demás descuentos. `antes`: el precio sin el descuento de preventa. */
+export function DescuentoPreventa({ pct, antes, venta, moneda, llegada }: { pct: number; antes: number; venta: number; moneda: Moneda; llegada: string }) {
+  if (!(pct > 0) || !(antes > venta)) return null;
+  const fecha = llegada.split("-").reverse().join("/");
+  return (
+    <div className="rounded-md border-2 border-[#6D28D9] bg-[#F5F3FF] p-3 text-sm text-[var(--texto)]">
+      <p className="text-base font-bold text-[#6D28D9]">{numeroPct(pct)} % de descuento por preventa</p>
+      <p>Ahorrás <Monto n={r2(antes - venta)} moneda={moneda} className="align-baseline font-bold" />: el precio con el producto en stock es <Monto n={antes} moneda={moneda} className="align-baseline" />.</p>
+      <p className="text-[var(--texto-2)]">Vale hasta que el producto entre en stock: como máximo hasta el {fecha}, o antes si llega antes. Se suma a los descuentos por forma de pago y a las promociones.</p>
+    </div>
+  );
+}
+
 /** La marca de la preventa (Fer, 5/11): bien a la vista, con la fecha aproximada de llegada. */
-export function EtiquetaPreventa({ llegada, grande = false }: { llegada: string; grande?: boolean }) {
+export function EtiquetaPreventa({ llegada, pct = 0, grande = false }: { llegada: string; pct?: number; grande?: boolean }) {
   const f = `${llegada.slice(8, 10)}/${llegada.slice(5, 7)}`;
   return (
     <span className={`self-start rounded font-bold uppercase tracking-wide text-white bg-[#6D28D9] ${grande ? "px-2.5 py-1 text-sm" : "px-1.5 py-0.5 text-[10px]"}`}>
-      Preventa · llega aprox. el {f}
+      Preventa{pct > 0 ? ` · ${numeroPct(pct)} % de descuento` : ""} · llega aprox. el {f}
     </span>
   );
 }

@@ -382,7 +382,13 @@ export default function Checkout({ slug, medios, metodos, inicial, precarga, ele
           ))}
         </ul>
         <div className={`space-y-2 border-t border-[var(--linea)] pt-3 text-sm transition-opacity ${calculando ? "opacity-60" : ""}`}>
-          <div className="flex justify-between"><span>Productos</span><span className="tabular-nums">{precio(resumen.subtotal, m)}</span></div>
+          <div className="flex justify-between"><span>Productos</span><span className="tabular-nums">{precio(resumen.subtotal + (resumen.ahorroPreventa?.importe ?? 0), m)}</span></div>
+          {resumen.ahorroPreventa && (
+            <div className="flex justify-between gap-2 font-semibold text-[#6D28D9]">
+              <span>Descuento por preventa{resumen.ahorroPreventa.pct != null ? ` (${resumen.ahorroPreventa.pct.toLocaleString("es-AR")} %)` : ""}</span>
+              <span className="shrink-0 tabular-nums">− {precio(resumen.ahorroPreventa.importe, m)}</span>
+            </div>
+          )}
           {resumen.descuentos.map((d) => (
             <div key={d.nombre} className={`flex justify-between gap-2 ${d.importe < 0 ? "text-[var(--texto)]" : "text-[var(--verde)]"}`}>
               <span>{d.nombre}</span>

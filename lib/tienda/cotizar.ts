@@ -22,7 +22,8 @@ export type LineaCotizada = {
   disponible: number; listaUnit: number; ventaUnit: number; finalUnit: number; subtotal: number; descuentoPct: number;
   /** Preventa (lib/preventa): sin stock, sale de la mercadería que llega en una orden de compra, con su fecha y su
    *  precio de preventa (ventaUnit ya lo tiene). `disponible` es el cupo de preventa. */
-  preventa?: { ordenId: number; codigo: string; llegada: string; descuentoPct: number } | null;
+  /** `antesUnit`: el precio de venta sin el descuento de preventa, para mostrar cuánto se ahorra. */
+  preventa?: { ordenId: number; codigo: string; llegada: string; descuentoPct: number; antesUnit: number } | null;
 };
 
 export type Cotizacion = {
@@ -47,6 +48,14 @@ export type Cotizacion = {
 type Regla = { id: number; nombre: string; condicion: Record<string, unknown>; accion: Record<string, unknown>; acumulable: boolean };
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
+
+/** Lo que se ahorra en el carrito por comprar en preventa (null si nada). `pct`: el de todas las líneas si es uno solo. */
+export function ahorroPreventa(lineas: LineaCotizada[]): { importe: number; pct: number | null } | null {
+  const con = lineas.filter((l) => l.preventa && l.preventa.antesUnit > l.ventaUnit);
+  if (!con.length) return null;
+  const pcts = new Set(con.map((l) => l.preventa!.descuentoPct));
+  return { importe: r2(con.reduce((s, l) => s + (l.preventa!.antesUnit - l.ventaUnit) * l.cantidad, 0)), pct: pcts.size === 1 ? [...pcts][0] : null };
+}
 const numPct = (x: number) => x.toLocaleString("es-AR", { maximumFractionDigits: 1 });
 /** El nombre de un descuento con su %, para que se lea en el resumen y en el pedido (Fer, 27/10). */
 const conPct = (nombre: string, a: Record<string, unknown>) =>
@@ -94,7 +103,7 @@ export async function cotizar(t: Tienda, carrito: LineaCarrito[], op: { medio?: 
     lineas.push({
       variacionId: d.id, productoId: d.producto_id, sku: d.sku, titulo: d.titulo, foto: d.foto, cantidad: l.cantidad, disponible,
       listaUnit: lista, ventaUnit: venta, finalUnit: venta, subtotal: r2(venta * l.cantidad), descuentoPct: p.descuentoPct,
-      preventa: of ? { ordenId: of.ordenId, codigo: of.codigo, llegada: of.llegada, descuentoPct: of.descuentoPct } : null,
+      preventa: of ? { ordenId: of.ordenId, codigo: of.codigo, llegada: of.llegada, descuentoPct: of.descuentoPct, antesUnit: normal } : null,
       familias: d.familias, montoFinal: r2(venta * l.cantidad),
     });
   }
