@@ -107,7 +107,13 @@ export async function armarReporte(org: string): Promise<Reporte> {
   const dia = new Date(Date.now() - 3 * 3600_000).getUTCDate();
   for (const c of cuentas.filter((x) => x.conexionId != null)) {
     if (c.estado === "desconectada") problemas.push(`${c.email}: está desconectada de Mercado Pago; los meses nuevos no van a llegar hasta volver a conectarla.`);
-    else if (dia >= 5 && !c.meses.has(ultimo)) problemas.push(`${c.email}: todavía no llegó el reporte de ${mesVisible(ultimo)}.`);
+    else if (dia >= 5 && !c.meses.has(ultimo)) {
+      // Sólo si ya se pidió y la cola terminó sin traerlo: mientras está en camino no es un problema.
+      const p = periodos(ultimo, ultimo, false)[0];
+      const terminado = await una("select 1 from mp_export_item where conexion_id = $1 and fuente = 'settlement_report' and desde = $2 and hasta = $3 and estado not in ('pendiente', 'pedido')",
+        [c.conexionId, p.desde, p.hasta]);
+      if (terminado) problemas.push(`${c.email}: no se pudo traer de Mercado Pago el reporte de ${mesVisible(ultimo)}.`);
+    }
     problemas.push(...c.problemas.map((p) => `${c.email}: ${p}`));
   }
   return { ultimo, empresas, sinEmpresa, problemas };
