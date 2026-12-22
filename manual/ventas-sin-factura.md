@@ -26,3 +26,6 @@ Los renglones de los comprobantes internos van mezclados con las facturas en la 
 
 ## El permiso «Ver todo»
 Es un interruptor de cada persona, en Configuración › Usuarios y roles. Lo cambia sólo quien lo tiene; el superadministrador lo tiene siempre. Sin él, las marcas, los comprobantes internos, sus renglones de cuenta corriente y sus ventas no aparecen en ninguna pantalla, informe ni Excel: el pedido se ve y se prepara como cualquier otro.
+
+## Los libros para el contador
+En [Contabilidad](/administracion/contabilidad), quien tiene «Ver todo» ve además el desplegable **Ventas**: con **Sólo oficial**, el libro diario, el mayor, las sumas y saldos y los resultados se arman sin las ventas sin factura. Antes de mandarle algo al contador, elegí «Sólo oficial». En esa vista, la cuenta por la que entró la plata de una venta sin factura puede no coincidir con la que se ve en Caja y bancos, porque ese cobro no está incluido. El libro de IVA y sus archivos ya salen siempre sin estas ventas.

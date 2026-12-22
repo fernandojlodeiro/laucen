@@ -3,7 +3,7 @@
 // solos (lib/administracion/contabilidad.ts); acá se miran y se ajustan.
 // Todo en pesos: la contabilidad no usa la moneda de vista del usuario.
 
-import { puedeVerTodo } from "@/lib/ver-todo";
+import { puedeVerTodo, conVerTodo } from "@/lib/ver-todo";
 import Link from "next/link";
 import { consulta } from "@/lib/erp/base";
 import { formatear, hoyAR, type Moneda } from "@/lib/moneda";
@@ -48,7 +48,7 @@ const ORIGEN: Record<string, string> = {
 };
 const TIPO: Record<string, string> = { activo: "Activo", pasivo: "Pasivo", patrimonio: "Patrimonio neto", ingreso: "Ingreso", egreso: "Egreso" };
 
-type SP = { rs?: string; p?: string; desde?: string; hasta?: string; cuenta?: string; editar?: string; q?: string; contiene?: string; ok?: string; error?: string };
+type SP = { rs?: string; p?: string; desde?: string; hasta?: string; cuenta?: string; oficial?: string; editar?: string; q?: string; contiene?: string; ok?: string; error?: string };
 
 const esFecha = (x?: string) => !!x && /^\d{4}-\d{2}-\d{2}$/.test(x);
 const fechaAR = (f: string) => f.split("-").reverse().join("/");
@@ -63,13 +63,17 @@ export default async function Contabilidad({ searchParams }: { searchParams: Pro
   const hoy = hoyAR();
   const desde = esFecha(sp.desde) ? sp.desde! : `${hoy.slice(0, 8)}01`;
   const hasta = esFecha(sp.hasta) ? sp.hasta! : hoy;
+  // «Sólo oficial»: los libros sin las ventas sin factura, para mandarle al contador (sólo lo elige quien tiene «Ver todo»).
+  const ve = puedeVerTodo(s);
+  const oficial = ve && sp.oficial === "1" ? "1" : null;
+  const libros = { oficial: ve ? oficial ?? "" : null };
   // La dirección actual, para volver acá después de una acción.
   // Los libros son de cada razón social (el plan de cuentas es uno solo): se miran de una o de todas.
   const rs = await elegirRazonSocial(org, sp.rs);
   const rsParam = rs.multi ? (rs.id ?? "todas") : null;
-  const aqui = url(BASE, { p, desde: sp.desde, hasta: sp.hasta, cuenta: sp.cuenta, rs: rsParam });
+  const aqui = url(BASE, { p, desde: sp.desde, hasta: sp.hasta, cuenta: sp.cuenta, oficial, rs: rsParam });
   const [cuentas] = await consulta<{ asientos: number; manuales: number; plan: number }>(`
-    select (select count(*) from asiento where organizacion_id = $1 and fecha between $2 and $3 and estado = 'vigente' and ($4::bigint is null or emisor_id = $4)${puedeVerTodo(s) ? "" : " and not interno"})::int asientos,
+    select (select count(*) from asiento where organizacion_id = $1 and fecha between $2 and $3 and estado = 'vigente' and ($4::bigint is null or emisor_id = $4)${ve && !oficial ? "" : " and not interno"})::int asientos,
            (select count(*) from asiento where organizacion_id = $1 and fecha between $2 and $3 and estado = 'vigente' and origen = 'manual' and ($4::bigint is null or emisor_id = $4))::int manuales,
            (select count(*) from plan_cuenta where organizacion_id = $1)::int plan`, [org, desde, hasta, rs.id]);
 
@@ -78,39 +82,49 @@ export default async function Contabilidad({ searchParams }: { searchParams: Pro
       subtitulo="Los asientos se generan solos desde las ventas, compras, despachos, recibos, movimientos de fondos y ajustes de stock; acá se ven los libros y se cargan los ajustes del contador.">
       <Pestanas items={PESTANAS.map((x) => ({
         clave: x.p, texto: x.texto, activa: p === x.p,
-        href: url(BASE, { p: x.p === "diario" ? null : x.p, desde: sp.desde, hasta: sp.hasta, rs: rsParam }),
+        href: url(BASE, { p: x.p === "diario" ? null : x.p, desde: sp.desde, hasta: sp.hasta, oficial, rs: rsParam }),
         // Lo que se cuenta: los asientos del período (diario y manuales) y las cuentas del plan.
         cuenta: x.p === "diario" ? cuentas.asientos : x.p === "manual" ? cuentas.manuales : x.p === "plan" ? cuentas.plan : null,
       }))} />
       <Avisos sp={sp} />
-      {p === "diario" && <Diario org={org} desde={desde} hasta={hasta} aqui={aqui} rs={rs} moneda={s.moneda} />}
+      {p === "diario" && <Diario org={org} desde={desde} hasta={hasta} aqui={aqui} rs={rs} moneda={s.moneda} {...libros} />}
       {p === "manual" && <Manual org={org} hoy={hoy} rs={rs} />}
-      {p === "mayor" && <Mayor org={org} desde={desde} hasta={hasta} cuenta={Number(sp.cuenta) || 0} rs={rs} moneda={s.moneda} />}
-      {p === "sumas" && <Sumas org={org} desde={desde} hasta={hasta} rs={rs} moneda={s.moneda} />}
-      {p === "resultados" && <Resultados org={org} desde={desde} hasta={hasta} rs={rs} moneda={s.moneda} />}
+      {p === "mayor" && <Mayor org={org} desde={desde} hasta={hasta} cuenta={Number(sp.cuenta) || 0} rs={rs} moneda={s.moneda} {...libros} />}
+      {p === "sumas" && <Sumas org={org} desde={desde} hasta={hasta} rs={rs} moneda={s.moneda} {...libros} />}
+      {p === "resultados" && <Resultados org={org} desde={desde} hasta={hasta} rs={rs} moneda={s.moneda} {...libros} />}
       {p === "plan" && <Plan org={org} editar={Number(sp.editar) || 0} q={sp.q?.trim() ?? ""} comienza={sp.contiene !== "1"} />}
     </Pantalla>
   );
 }
 
+/** «1» = sólo oficial, "" = todas, null = la persona no tiene «Ver todo» (no se le ofrece). */
+type Oficial = string | null;
+const segun = <T,>(oficial: Oficial, f: () => Promise<T>) => (oficial === "1" ? conVerTodo(false, f) : f());
+
 /** Filtro desde/hasta con atajos (RangoFechas), más lo que la pestaña necesite.
  *  Todo cambia la dirección al momento; la pestaña (?p=) queda. */
-function Periodo({ desde, hasta, rs, children }: { p: P; desde: string; hasta: string; rs: EleccionRs; children?: React.ReactNode }) {
+function Periodo({ desde, hasta, rs, oficial, children }: { p: P; desde: string; hasta: string; rs: EleccionRs; oficial: Oficial; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-3 mb-3">
       {rs.multi && <SelectorRazonSocial razones={rs.razones.map((x) => ({ id: x.id, nombre: nombreRs(x) }))} valor={rs.id} />}
       {children}
       <RangoFechas desde={desde} hasta={hasta} etiqueta="Período" />
+      {oficial !== null && (
+        <FiltroVivo parametro="oficial" valor={oficial} etiqueta="Ventas">
+          <option value="">Todas</option>
+          <option value="1">Sólo oficial</option>
+        </FiltroVivo>
+      )}
     </div>
   );
 }
 
 // ── 1. Libro diario ────────────────────────────────────────
 
-async function Diario({ org, desde, hasta, aqui, rs, moneda }: { org: string; desde: string; hasta: string; aqui: string; rs: EleccionRs; moneda: Moneda }) {
+async function Diario({ org, desde, hasta, aqui, rs, moneda, oficial }: { org: string; desde: string; hasta: string; aqui: string; rs: EleccionRs; moneda: Moneda; oficial: Oficial }) {
   // Los libros se llevan en pesos; en dólares, cada línea al dólar del día de su asiento.
   const $ = (x: number) => formatear(x, moneda);
-  const asientos = await libroDiario(org, desde, hasta, rs.id, moneda);
+  const asientos = await segun(oficial, () => libroDiario(org, desde, hasta, rs.id, moneda));
   const vigentes = asientos.filter((a) => a.estado === "vigente");
   const totDebe = vigentes.reduce((t, a) => t + a.lineas.reduce((u, l) => u + l.debe, 0), 0);
   const totHaber = vigentes.reduce((t, a) => t + a.lineas.reduce((u, l) => u + l.haber, 0), 0);
@@ -118,7 +132,7 @@ async function Diario({ org, desde, hasta, aqui, rs, moneda }: { org: string; de
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <Periodo p="diario" desde={desde} hasta={hasta} rs={rs} />
+        <Periodo p="diario" desde={desde} hasta={hasta} rs={rs} oficial={oficial} />
         <form action={accionContabilizar} className="mb-3">
           <input type="hidden" name="volver" value={aqui} />
           <BotonEnviar clase={PRIMARIO} corriendo="Contabilizando…">Contabilizar ahora</BotonEnviar>
@@ -195,18 +209,18 @@ async function Manual({ org, hoy, rs }: { org: string; hoy: string; rs: Eleccion
 
 // ── 3. Mayor ───────────────────────────────────────────────
 
-async function Mayor({ org, desde, hasta, cuenta, rs, moneda }: { org: string; desde: string; hasta: string; cuenta: number; rs: EleccionRs; moneda: Moneda }) {
+async function Mayor({ org, desde, hasta, cuenta, rs, moneda, oficial }: { org: string; desde: string; hasta: string; cuenta: number; rs: EleccionRs; moneda: Moneda; oficial: Oficial }) {
   // Los libros se llevan en pesos; en dólares, cada línea al dólar del día de su asiento.
   const $ = (x: number) => formatear(x, moneda);
   const cuentas = (await planDeCuentas(org)).filter((c) => c.imputable);
   const elegida = cuentas.find((c) => c.id === cuenta);
-  const mayor = elegida ? await libroMayor(org, elegida.id, desde, hasta, rs.id, moneda) : null;
+  const mayor = elegida ? await segun(oficial, () => libroMayor(org, elegida.id, desde, hasta, rs.id, moneda)) : null;
   const totDebe = mayor?.movimientos.reduce((t, m) => t + m.debe, 0) ?? 0;
   const totHaber = mayor?.movimientos.reduce((t, m) => t + m.haber, 0) ?? 0;
 
   return (
     <>
-      <Periodo p="mayor" desde={desde} hasta={hasta} rs={rs}>
+      <Periodo p="mayor" desde={desde} hasta={hasta} rs={rs} oficial={oficial}>
         <FiltroVivo parametro="cuenta" valor={elegida?.id ? String(elegida.id) : ""} etiqueta="Cuenta">
           <option value="">Elegí una cuenta…</option>
           {cuentas.map((c) => <option key={c.id} value={c.id}>{c.codigo} — {c.nombre}{c.activa ? "" : " (inactiva)"}</option>)}
@@ -228,7 +242,7 @@ async function Mayor({ org, desde, hasta, cuenta, rs, moneda }: { org: string; d
                 <tr key={i} className={TR}>
                   <td className={`${TD} tabular-nums`}>{fechaAR(m.fecha)}</td>
                   <td className={TD}>
-                    <Link href={`${url(BASE, { desde: m.fecha, hasta: m.fecha, rs: rs.multi ? (rs.id ?? "todas") : null })}#a${m.asiento_id}`} className="text-[#16577F] underline">{m.numero}</Link>
+                    <Link href={`${url(BASE, { desde: m.fecha, hasta: m.fecha, oficial: oficial || null, rs: rs.multi ? (rs.id ?? "todas") : null })}#a${m.asiento_id}`} className="text-[#16577F] underline">{m.numero}</Link>
                   </td>
                   <td className={TD}>{m.concepto}{m.detalle && <span className="text-[#5C6B76]"> · {m.detalle}</span>}</td>
                   <td className={TDN}>{m.debe ? $(m.debe) : ""}</td>
@@ -254,10 +268,10 @@ async function Mayor({ org, desde, hasta, cuenta, rs, moneda }: { org: string; d
 
 // ── 4. Sumas y saldos ──────────────────────────────────────
 
-async function Sumas({ org, desde, hasta, rs, moneda }: { org: string; desde: string; hasta: string; rs: EleccionRs; moneda: Moneda }) {
+async function Sumas({ org, desde, hasta, rs, moneda, oficial }: { org: string; desde: string; hasta: string; rs: EleccionRs; moneda: Moneda; oficial: Oficial }) {
   // Los libros se llevan en pesos; en dólares, cada línea al dólar del día de su asiento.
   const $ = (x: number) => formatear(x, moneda);
-  const filas = await sumasYSaldos(org, desde, hasta, rs.id, moneda);
+  const filas = await segun(oficial, () => sumasYSaldos(org, desde, hasta, rs.id, moneda));
   const t = filas.reduce((a, f) => ({
     debe: a.debe + f.debe, haber: a.haber + f.haber,
     deudor: a.deudor + (f.saldo > 0 ? f.saldo : 0), acreedor: a.acreedor + (f.saldo < 0 ? -f.saldo : 0),
@@ -266,7 +280,7 @@ async function Sumas({ org, desde, hasta, rs, moneda }: { org: string; desde: st
 
   return (
     <>
-      <Periodo p="sumas" desde={desde} hasta={hasta} rs={rs} />
+      <Periodo p="sumas" desde={desde} hasta={hasta} rs={rs} oficial={oficial} />
       <p className="text-xs text-[#5C6B76] mb-2">Debe y haber son los del período; el saldo es el acumulado al {fechaAR(hasta)}.</p>
       <div className={CAJA_TABLA}>
         <table className={TABLA}>
@@ -308,10 +322,10 @@ async function Sumas({ org, desde, hasta, rs, moneda }: { org: string; desde: st
 
 // ── 5. Resultados ──────────────────────────────────────────
 
-async function Resultados({ org, desde, hasta, rs, moneda }: { org: string; desde: string; hasta: string; rs: EleccionRs; moneda: Moneda }) {
+async function Resultados({ org, desde, hasta, rs, moneda, oficial }: { org: string; desde: string; hasta: string; rs: EleccionRs; moneda: Moneda; oficial: Oficial }) {
   // Los libros se llevan en pesos; en dólares, cada línea al dólar del día de su asiento.
   const $ = (x: number) => formatear(x, moneda);
-  const r = await estadoDeResultados(org, desde, hasta, rs.id, moneda);
+  const r = await segun(oficial, () => estadoDeResultados(org, desde, hasta, rs.id, moneda));
   const bloque = (titulo: string, filas: typeof r.ingresos, total: number) => (
     <>
       <tr className="bg-[#FAFBFC]"><td colSpan={3} className={`${TD} font-bold`}>{titulo}</td></tr>
@@ -330,7 +344,7 @@ async function Resultados({ org, desde, hasta, rs, moneda }: { org: string; desd
 
   return (
     <>
-      <Periodo p="resultados" desde={desde} hasta={hasta} rs={rs} />
+      <Periodo p="resultados" desde={desde} hasta={hasta} rs={rs} oficial={oficial} />
       <div className={`${CAJA_TABLA} max-w-2xl`}>
         <table className={TABLA}>
           <tbody>
