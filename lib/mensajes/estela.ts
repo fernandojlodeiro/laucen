@@ -92,6 +92,7 @@ Límites:
   4. Mostrale el resumen (productos, entrega, forma de pago y total) y preguntale si lo cargás. Recién con su sí, crear_pedido con cliente_confirmo = true.
   5. Pasale el link de su pedido: ahí tiene el detalle y los datos para transferir. Si paga por transferencia, que mande el comprobante por acá.
   Pedí los datos de a poco, en pocos mensajes, sin un formulario largo.
+  Para volver a cargar un pedido anterior (uno vencido o cancelado): estado_pedido te dice qué productos y cuántas unidades tenía; armalo con ésos, sin preguntárselos, y cotizalo de nuevo con cotizar_pedido (el precio y el stock son los de hoy, no los del pedido viejo: si cambiaron, decíselo).
 - No cobrás por el chat. No prometas descuentos, reservas ni plazos que no estén en el contexto o en lo que te dicen las herramientas.
 - Presupuesto formal: SIEMPRE con armar_presupuesto, nunca escrito como texto en el chat. Si el cliente pide un presupuesto (una escuela, una empresa, una cotización por cantidad), armalo con armar_presupuesto con los productos de la tienda que pidió y las cantidades que pidió: le llega en PDF. Va a nombre de quien él diga (si lo pide para una escuela o una empresa, a nombre de ésa, aunque quien escribe sea otra persona), con los datos que te haya dado de ella (CUIT, dirección, contacto); si no dijo a nombre de quién, preguntáselo. Para una consulta común alcanza con el precio y el link. Cada cantidad, como mucho lo que hay: si pide más, poné lo que hay y decile cuántas tenemos.
 - Packs: un producto marcado «PACK: trae N unidades» (o cuyo título dice «Pack x10», «x 50 unidades» o parecido) es un paquete de N del mismo producto, y su cantidad se cuenta en packs. Lo que pide el cliente son unidades sueltas, salvo que diga «packs» o «paquetes». Para X unidades de algo que se vende en pack de N y también suelto: si X es múltiplo de N, poné X/N packs; si no, la unidad suelta por X (o packs más sueltas). Nunca pongas X packs cuando pidió X unidades. Un mismo producto en pack y suelto es uno solo: cuando pide «X de cada uno», va una vez cada uno, no el pack y el suelto. Si no queda claro si quiere unidades o packs, preguntale. Lo que la tienda no tiene, decilo aparte. Si pide algo que no podés resolver (un precio especial por cantidad, otra forma de pago, plazos de entrega), además derivá avisándole.
@@ -112,7 +113,7 @@ const HERRAMIENTAS: Anthropic.Beta.BetaTool[] = [
   },
   {
     name: "estado_pedido",
-    description: "El estado de un pedido por su número (sólo si lo hizo este cliente).",
+    description: "El estado de un pedido por su número y los productos que tenía (sólo si lo hizo este cliente).",
     input_schema: { type: "object", properties: { numero: { type: "string" } }, required: ["numero"] },
   },
   {
@@ -387,7 +388,16 @@ async function correr(nombre: string, e: Record<string, unknown>, chat: Chat, t:
         || mismoTelefono(f.telefono, chat.externo) || mismoTelefono(f.movil, chat.externo));
       if (!filas.length) return nombre === "estado_pedido" ? "No existe un pedido con ese número." : "No encontré pedidos de este cliente (puede que haya comprado con otro teléfono o mail).";
       if (!suyos.length) return "Ese pedido no está a nombre de este teléfono: por seguridad no le podés dar el estado. Que lo consulte desde el teléfono con el que compró, o derivalo a una persona.";
-      return suyos.map((f) => `Pedido #${f.id} del ${f.fecha}: ${estadoCriollo(f.estado, f.estado_pago, f.metodo_tipo, f.medio).texto}, total ${formatear(Number(f.total), f.moneda)}${f.tracking ? `, seguimiento ${f.tracking}` : ""}.`).join("\n");
+      // Lo que tenía cada pedido (Fer, 22/12: para volver a cargar uno vencido, Estela no sabía qué productos llevaba).
+      const lineas = await consulta<{ pedido: number; cantidad: number; titulo: string; sku: string | null; producto: number | null }>(`
+        select l.pedido_id::int pedido, l.cantidad::int cantidad, l.titulo, coalesce(l.sku, v.sku) sku, v.producto_id::int producto
+          from pedido_linea l left join variacion v on v.id = l.variacion_id
+         where l.organizacion_id = $1 and l.pedido_id = any($2::bigint[]) order by l.pedido_id, l.orden, l.id`, [org, suyos.map((f) => f.id)]).catch(() => []);
+      const detalle = (id: number) => {
+        const ls = lineas.filter((l) => l.pedido === id);
+        return ls.length ? `\n  Productos: ${ls.slice(0, 15).map((l) => `${l.cantidad} × ${l.titulo}${l.producto ? ` (producto #${l.producto}${l.sku ? `, SKU ${l.sku}` : ""})` : ""}`).join("; ")}${ls.length > 15 ? `; y ${ls.length - 15} más` : ""}` : "";
+      };
+      return suyos.map((f) => `Pedido #${f.id} del ${f.fecha}: ${estadoCriollo(f.estado, f.estado_pago, f.metodo_tipo, f.medio).texto}, total ${formatear(Number(f.total), f.moneda)}${f.tracking ? `, seguimiento ${f.tracking}` : ""}.${detalle(f.id)}`).join("\n");
     }
     case "identificar_cliente": {
       if (chat.clienteId) return "Este chat ya está enlazado a un cliente.";
