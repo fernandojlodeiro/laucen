@@ -12,6 +12,8 @@
 // Un kit entra en preventa si TODOS sus componentes vienen en la misma orden con cupo; su cupo lo marca el más escaso.
 // Precio de preventa = el normal del canal − el descuento (el del producto; si no, el de la orden; si no, el general).
 // Margen de seguridad: unidades y % (el menor o el mayor de los dos, redondeado para arriba), el más particular gana.
+// Desde cierto precio de venta (margenSinDesdeUsd, en dólares) no se guarda margen: se ofrece todo lo que viene. Sólo
+// un margen cargado en el producto mismo sigue valiendo.
 //
 // Reglas fijas: un pedido sale entero del físico o entero de UNA orden (nunca mezcla); lo vendido en preventa queda
 // como «reserva de entrante» de su orden y, al llegar la mercadería, pasa a ser reserva física, por orden de compra.
@@ -27,6 +29,8 @@ export type ConfigPreventa = {
   /** Si un producto sin lo suyo cargado admite preventa en la web / en Mercado Libre. De entrada, no. */
   admiteWeb: boolean; admiteMl: boolean;
   margenUnidades: number | null; margenPct: number | null; margenModo: ModoMargen;
+  /** Desde este precio de venta (US$, al dólar del día) no se guarda margen; null = siempre se guarda. */
+  margenSinDesdeUsd: number | null;
   descuentoPct: number;
   /** % del pedido que se pide de seña en la web. */
   senaPct: number;
@@ -36,7 +40,7 @@ export type ConfigPreventa = {
   mlMaxDias: number;
 };
 export const CONFIG_PREVENTA: ConfigPreventa = {
-  admiteWeb: false, admiteMl: false, margenUnidades: 5, margenPct: 10, margenModo: "menor", descuentoPct: 0, senaPct: 30, plazoSaldoDias: 7, mlMaxDias: 45,
+  admiteWeb: false, admiteMl: false, margenUnidades: 5, margenPct: 10, margenModo: "menor", margenSinDesdeUsd: 500, descuentoPct: 0, senaPct: 30, plazoSaldoDias: 7, mlMaxDias: 45,
 };
 
 export async function configPreventa(org: string, c?: Consultor): Promise<ConfigPreventa> {
@@ -49,6 +53,7 @@ export async function guardarConfigPreventa(org: string, cfg: ConfigPreventa): P
   if (cfg.margenUnidades != null && !(Number.isInteger(cfg.margenUnidades) && cfg.margenUnidades >= 0)) throw new ErrorErp("El margen en unidades tiene que ser un entero.");
   if (cfg.margenPct != null && !(cfg.margenPct >= 0 && cfg.margenPct <= 100)) throw new ErrorErp("El margen en % va de 0 a 100.");
   if (cfg.margenModo !== "menor" && cfg.margenModo !== "mayor") throw new ErrorErp("El margen toma el menor o el mayor.");
+  if (cfg.margenSinDesdeUsd != null && !(cfg.margenSinDesdeUsd > 0)) throw new ErrorErp("El precio desde el que no se guarda margen tiene que ser mayor que cero (o quedar vacío).");
   if (!(cfg.descuentoPct >= 0 && cfg.descuentoPct <= 90)) throw new ErrorErp("El descuento de preventa va de 0 % a 90 %.");
   if (!(cfg.senaPct >= 1 && cfg.senaPct <= 100)) throw new ErrorErp("La seña va de 1 % a 100 %.");
   if (!(Number.isInteger(cfg.plazoSaldoDias) && cfg.plazoSaldoDias >= 1 && cfg.plazoSaldoDias <= 60)) throw new ErrorErp("El plazo del saldo va de 1 a 60 días.");
@@ -81,6 +86,8 @@ export type OfertaPreventa = {
   /** La fecha que se promete en ese canal (la de la web o la de ML). */
   llegada: string;
   cupo: number; descuentoPct: number;
+  /** Es cara (margenSinDesdeUsd): se ofrece sin margen de seguridad. */
+  sinMargen: boolean;
 };
 
 type Candidata = { orden_id: number; codigo: string; llegada: string | null; llegada_ml: string | null; publicada: Date | null; descuento: number | null;
@@ -88,7 +95,8 @@ type Candidata = { orden_id: number; codigo: string; llegada: string | null; lle
 
 /** La preventa que se ofrece de cada variación en un canal (las que no tienen, no están en el mapa). `canalId`: el
  *  canal concreto (sus depósitos deciden si hay físico). */
-export async function ofertasPreventa(org: string, variaciones: number[], canal: { id: number; tipo: CanalPreventa }, c?: Consultor): Promise<Map<number, OfertaPreventa>> {
+export async function ofertasPreventa(org: string, variaciones: number[], canal: { id: number; tipo: CanalPreventa }, c?: Consultor,
+  o: { sinMargen?: Set<number> } = {}): Promise<Map<number, OfertaPreventa>> {
   const salida = new Map<number, OfertaPreventa>();
   const ids = [...new Set(variaciones.filter((v) => Number.isInteger(v) && v > 0))];
   if (!ids.length) return salida;
@@ -111,6 +119,15 @@ export async function ofertasPreventa(org: string, variaciones: number[], canal:
      where va.organizacion_id = $1 and va.id = any($2::bigint[])`, [org, ids, canal.id, canal.tipo === "web" ? cfg.admiteWeb : cfg.admiteMl]);
   const vivas = info.filter((v) => v.admite && v.disp <= 0);
   if (!vivas.length) return salida;
+  // Las caras: precio de venta del canal (su lista) desde el tope en dólares, al dólar del día. Sin precio o sin dólar, no.
+  const caras = new Set(o.sinMargen ?? []);
+  if (cfg.margenSinDesdeUsd != null) {
+    const r = await q<{ v: number }>(`
+      select x.v::int from unnest($2::bigint[]) x(v)
+       where (select venta_ars from precio_de($1, x.v, (select lista_precios_id from canal where id = $3 and organizacion_id = $1))) >= $4::numeric * tc_del_dia($1)`,
+      [org, vivas.map((v) => v.id), canal.id, cfg.margenSinDesdeUsd]);
+    for (const x of r) caras.add(x.v);
+  }
   // Las órdenes candidatas de cada variación (o componente): en camino, publicadas en el canal, con lo que falta traer.
   const buscadas = [...new Set(vivas.flatMap((v) => (v.comps?.length ? v.comps.map((x) => x.v) : [v.id])))];
   const cands = await q<Candidata>(`
@@ -122,9 +139,10 @@ export async function ofertasPreventa(org: string, variaciones: number[], canal:
      where o.organizacion_id = $1 and o.estado = 'en_camino' and ${canal.tipo === "web" ? "o.publicar_web" : "o.publicar_ml"} and pe.variacion_id = any($2::bigint[])
      order by ${canal.tipo === "web" ? "o.publicada_web_ts" : "o.publicada_ml_ts"} nulls last, o.llegada nulls last, o.id`, [org, buscadas]);
   const margenes = new Map(info.map((v) => [v.id, v]));
-  const cupoDe = (cand: Candidata, dueno: typeof info[number]) => {
-    // El margen más particular, entero: el del producto; si no cargó nada, el de la orden; si no, el general.
+  const cupoDe = (cand: Candidata, dueno: typeof info[number], sinMargen: boolean) => {
+    // El margen más particular, entero: el del producto; si no cargó nada (y no es cara), el de la orden; si no, el general.
     const m = dueno.m_u != null || dueno.m_p != null ? { unidades: dueno.m_u, pct: dueno.m_p, modo: (dueno.m_m ?? cfg.margenModo) as ModoMargen }
+      : sinMargen ? { unidades: null, pct: null, modo: cfg.margenModo }
       : cand.m_u != null || cand.m_p != null ? { unidades: cand.m_u, pct: cand.m_p, modo: (cand.m_m ?? cfg.margenModo) as ModoMargen }
       : { unidades: cfg.margenUnidades, pct: cfg.margenPct, modo: cfg.margenModo };
     return Math.max(0, cand.pendiente - margenSeguridad(cand.pendiente, m) - cand.vendido);
@@ -138,6 +156,7 @@ export async function ofertasPreventa(org: string, variaciones: number[], canal:
   const ordenes = [...new Map(cands.map((x) => [x.orden_id, x])).values()]; // en el orden de publicación
   for (const v of vivas) {
     const dueno = margenes.get(v.id)!;
+    const sinMargen = caras.has(v.id);
     if (v.comps?.length) {
       // Kit: la primera orden (en el orden de publicación) que traiga TODOS sus componentes con cupo.
       for (const o of ordenes) {
@@ -146,10 +165,10 @@ export async function ofertasPreventa(org: string, variaciones: number[], canal:
         for (const comp of v.comps) {
           const cand = cands.find((x) => x.orden_id === o.orden_id && x.variacion_id === comp.v);
           if (!cand) { cupo = 0; break; }
-          cupo = Math.min(cupo, Math.floor(cupoDe(cand, margenes.get(comp.v) ?? dueno) / comp.k));
+          cupo = Math.min(cupo, Math.floor(cupoDe(cand, margenes.get(comp.v) ?? dueno, sinMargen) / comp.k));
         }
         if (cupo > 0 && Number.isFinite(cupo)) {
-          salida.set(v.id, { variacionId: v.id, ordenId: o.orden_id, codigo: o.codigo, llegada: fechaDe(o) ?? hoy, cupo, descuentoPct: dueno.descuento ?? o.descuento ?? cfg.descuentoPct });
+          salida.set(v.id, { variacionId: v.id, ordenId: o.orden_id, codigo: o.codigo, llegada: fechaDe(o) ?? hoy, cupo, descuentoPct: dueno.descuento ?? o.descuento ?? cfg.descuentoPct, sinMargen });
           break;
         }
       }
@@ -157,9 +176,9 @@ export async function ofertasPreventa(org: string, variaciones: number[], canal:
     }
     for (const cand of cands.filter((x) => x.variacion_id === v.id)) {
       if (!cabeEnMl(cand)) continue;
-      const cupo = cupoDe(cand, dueno);
+      const cupo = cupoDe(cand, dueno, sinMargen);
       if (cupo > 0) {
-        salida.set(v.id, { variacionId: v.id, ordenId: cand.orden_id, codigo: cand.codigo, llegada: fechaDe(cand) ?? hoy, cupo, descuentoPct: dueno.descuento ?? cand.descuento ?? cfg.descuentoPct });
+        salida.set(v.id, { variacionId: v.id, ordenId: cand.orden_id, codigo: cand.codigo, llegada: fechaDe(cand) ?? hoy, cupo, descuentoPct: dueno.descuento ?? cand.descuento ?? cfg.descuentoPct, sinMargen });
         break;
       }
     }
@@ -221,7 +240,11 @@ export async function decidirPreventa(c: PoolClient, org: string, canalId: numbe
       from unnest($1::bigint[], $2::int[]) x(v, n) left join kit_componente k on k.variacion_kit_id = x.v and not k.sobrante group by 1`,
     [[...porVariacion.keys()], [...porVariacion.values()]]);
   if (comps.rows.length > 1) {
-    const sueltas = await ofertasPreventa(org, comps.rows.map((r) => r.v), canal, c);
+    // Los componentes de un kit caro van sin margen, como el kit.
+    const caros = [...porVariacion.keys()].filter((v) => ofertas.get(v)!.sinMargen);
+    const sinMargen = new Set((await c.query<{ v: number }>(`select coalesce(k.variacion_componente_id, x.v)::int v from unnest($1::bigint[]) x(v)
+      left join kit_componente k on k.variacion_kit_id = x.v and not k.sobrante`, [caros])).rows.map((r) => r.v));
+    const sueltas = await ofertasPreventa(org, comps.rows.map((r) => r.v), canal, c, { sinMargen });
     for (const r of comps.rows) {
       const s = sueltas.get(r.v);
       if (s && s.ordenId === of.ordenId && r.n > s.cupo) throw new ErrorErp(`De ${await sku(r.v)} quedan ${s.cupo} en preventa.`);

@@ -60,7 +60,7 @@ export async function accionGuardarConfigPreventa(fd: FormData) {
     await guardarConfigPreventa(s.org.id, {
       ...actual,
       admiteWeb: tildado(fd, "admite_web"), admiteMl: tildado(fd, "admite_ml"),
-      margenUnidades: entero(fd, "margen_unidades"), margenPct: numero(fd, "margen_pct"), margenModo: fd.get("margen_modo") === "mayor" ? "mayor" : "menor",
+      margenUnidades: entero(fd, "margen_unidades"), margenPct: numero(fd, "margen_pct"), margenModo: fd.get("margen_modo") === "mayor" ? "mayor" : "menor", margenSinDesdeUsd: numero(fd, "margen_sin_desde"),
       descuentoPct: numero(fd, "descuento_pct") ?? 0, senaPct: numero(fd, "sena_pct") ?? 30, plazoSaldoDias: entero(fd, "plazo_saldo") ?? 7, mlMaxDias: entero(fd, "ml_max_dias") ?? 45,
     });
     revalidatePath(LISTA);

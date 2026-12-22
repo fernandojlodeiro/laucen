@@ -58,7 +58,7 @@ export default async function PreventaProducto({ org, productoId, editando, noPu
           </>
         )}
         <p className="col-span-2 sm:col-span-6 text-[11px] text-[#5C6B76]">
-          Vacíos: el descuento y el margen de la orden; si la orden no los tiene, los generales ({formatearNumero(cfg.descuentoPct, "pct")} % de descuento; margen {cfg.margenUnidades ?? "—"} u. / {cfg.margenPct ?? "—"} %, el {cfg.margenModo}). <Link href="/ventas/preventas?ver=config" className="text-[#16577F] underline">Configuración general</Link>.
+          Vacíos: el descuento y el margen de la orden; si la orden no los tiene, los generales ({formatearNumero(cfg.descuentoPct, "pct")} % de descuento; margen {cfg.margenUnidades ?? "—"} u. / {cfg.margenPct ?? "—"} %, el {cfg.margenModo}).{cfg.margenSinDesdeUsd != null ? ` Desde US$ ${formatearNumero(cfg.margenSinDesdeUsd, "usd")} de precio de venta no se guarda el margen de la orden ni el general.` : ""} <Link href="/ventas/preventas?ver=config" className="text-[#16577F] underline">Configuración general</Link>.
         </p>
       </form>
       <div className={CAJA_TABLA}>

@@ -128,6 +128,7 @@ export default async function Preventas({ searchParams }: { searchParams: Promis
                 <label><span className={ETIQUETA}>Margen de seguridad %</span><CampoNumero name="margen_pct" valor={cfg.margenPct} tipo="pct" className={`${CAMPO} w-full`} /></label>
                 <label><span className={ETIQUETA}>Toma</span>
                   <select name="margen_modo" defaultValue={cfg.margenModo} className={`${CAMPO} w-full`}><option value="menor">El menor</option><option value="mayor">El mayor</option></select></label>
+                <label><span className={ETIQUETA}>Sin margen desde (US$)</span><CampoNumero name="margen_sin_desde" valor={cfg.margenSinDesdeUsd} tipo="usd" className={`${CAMPO} w-full`} /></label>
                 <label><span className={ETIQUETA}>Descuento de preventa %</span><CampoNumero name="descuento_pct" valor={cfg.descuentoPct} tipo="pct" className={`${CAMPO} w-full`} /></label>
                 <label><span className={ETIQUETA}>Seña en la web %</span><CampoNumero name="sena_pct" valor={cfg.senaPct} tipo="pct" className={`${CAMPO} w-full`} /></label>
                 <label><span className={ETIQUETA}>Plazo para el saldo (días)</span><CampoNumero name="plazo_saldo" valor={cfg.plazoSaldoDias} tipo="entero" className={`${CAMPO} w-full`} /></label>
@@ -138,6 +139,7 @@ export default async function Preventas({ searchParams }: { searchParams: Promis
                 <Dato etiqueta="Margen de seguridad (u.)" numero>{cfg.margenUnidades != null ? String(cfg.margenUnidades) : null}</Dato>
                 <Dato etiqueta="Margen de seguridad %" numero>{cfg.margenPct != null ? formatearNumero(cfg.margenPct, "pct") : null}</Dato>
                 <Dato etiqueta="Toma">{`El ${cfg.margenModo}`}</Dato>
+                <Dato etiqueta="Sin margen desde (US$)" numero>{cfg.margenSinDesdeUsd != null ? formatearNumero(cfg.margenSinDesdeUsd, "usd") : null}</Dato>
                 <Dato etiqueta="Descuento de preventa %" numero>{formatearNumero(cfg.descuentoPct, "pct")}</Dato>
                 <Dato etiqueta="Seña en la web %" numero>{formatearNumero(cfg.senaPct, "pct")}</Dato>
                 <Dato etiqueta="Plazo para el saldo (días)" numero>{String(cfg.plazoSaldoDias)}</Dato>
@@ -146,7 +148,8 @@ export default async function Preventas({ searchParams }: { searchParams: Promis
             )}
             <p className="col-span-2 sm:col-span-4 text-[11px] text-[#5C6B76]">
               Margen de seguridad: lo que no se ofrece de cada orden por si llega menos o roto. Con 5 u. / 10 % / el menor: si llegan 10, se guarda 1; si llegan 100, 5 (el % se redondea para arriba).
-              La orden y la ficha del producto pueden tener los suyos: gana el más particular. El descuento se aplica sobre el precio normal de cada canal.
+              La orden y la ficha del producto pueden tener los suyos: gana el más particular.
+              Lo que se vende a partir de «Sin margen desde» (al dólar del día) se ofrece entero, sin margen, salvo que su ficha tenga uno propio. Vacío: el margen se guarda siempre. El descuento se aplica sobre el precio normal de cada canal.
             </p>
           </form>
         </section>

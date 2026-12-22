@@ -157,6 +157,23 @@ test("preventa: sólo con físico 0, una orden por vez (la primera publicada), m
   assert.equal((await m.ordenes.entrantePorVariacion(e.org, [v])).get(v)!.prevendido, 0);
 });
 
+test("desde US$ 500 de precio no se guarda margen; el margen propio del producto sigue valiendo", async () => {
+  const e = await escenario(); // dólar a $1.000
+  const cara = await e.producto("SKU00015", 500000);
+  const casi = await e.producto("SKU00016", 499999);
+  const propia = await e.producto("SKU00017", 900000);
+  await q("update producto set preventa_margen_unidades = 1 where id = (select producto_id from variacion where id = $1)", [propia]);
+  const o = await ordenConfirmada(e, [["SKU00015", 2, 1], ["SKU00016", 2, 1], ["SKU00017", 2, 1]]);
+  await q("update orden_compra set margen_unidades = 5, margen_pct = 10 where id = $1", [o.id]); // tampoco el de la orden
+  await m.ordenes.publicarOrden(e.org, o.id, "web", true);
+  const of = await m.preventa.ofertasPreventa(e.org, [cara, casi, propia], { id: e.canal, tipo: "web" });
+  assert.equal(of.get(cara)!.cupo, 2);
+  assert.equal(of.get(casi)!.cupo, 1);
+  assert.equal(of.get(propia)!.cupo, 1);
+  await m.preventa.guardarConfigPreventa(e.org, { ...(await m.preventa.configPreventa(e.org)), margenSinDesdeUsd: null });
+  assert.equal((await m.preventa.ofertasPreventa(e.org, [cara], { id: e.canal, tipo: "web" })).get(cara)!.cupo, 1);
+});
+
 test("descuento de preventa: el del producto gana al de la orden y al general; se aplica sobre el precio de lista", async () => {
   const e = await escenario();
   const v = await e.producto("SKU00020", 20000);
