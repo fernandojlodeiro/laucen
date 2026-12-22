@@ -248,6 +248,11 @@ export async function subirACarpetaDelMes(org: string, segmentos: Segmento[], a�
   return { id: r.id, modificado: r.modifiedTime ?? null, donde: rutaDeMes(segmentos, año, mes) };
 }
 
+/** ¿Hay un archivo con ese nombre en la carpeta? (sin contar la papelera). */
+export async function estaEnCarpeta(org: string, carpeta: string, nombre: string): Promise<boolean> {
+  return (await buscar(await tokenDeAcceso(org), nombre, carpeta, false)) != null;
+}
+
 /** Deja un archivo en una carpeta ya conocida (por su id). Si ya hay uno con ese nombre, le reemplaza el contenido:
  *  sigue siendo el mismo archivo. Devuelve su id. */
 export async function subirACarpeta(org: string, carpeta: string, a: { nombre: string; contenido: Buffer; tipo: string }): Promise<string> {

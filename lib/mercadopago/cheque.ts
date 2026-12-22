@@ -4,7 +4,7 @@
 // Cada vuelta (la corre app/api/erp/tareas, cada 6 horas):
 //   1. pide a Mercado Pago («Todas las transacciones») los meses terminados que falten de cada cuenta (los baja la cola
 //      de la exportación, cola-export.ts);
-//   2. arma el Excel con lo que hay y lo sube si cambió;
+//   2. arma el Excel con lo que hay y lo sube si cambió o si ya no está en la carpeta («Actualizar ahora» lo sube siempre);
 //   3. si algo falla (cuenta desconectada, mes que no llega, no se pudo subir), avisa por mail. Lo que falta sale como
 //      «sin dato» y los totales que lo necesitan, marcados «(incompleto)»: nunca 0 ni un total parcial como entero.
 
@@ -17,7 +17,7 @@ import { colaEnTabla } from "@/lib/mercadopago/exportacion";
 import { mpGet } from "@/lib/mercadopago/conexion";
 import { movimientosCheque, sumarPorMes, tablaCheque, traeImpuestos, mesArgentino, mesMas, mesesEntre, mesVisible,
   type Celda, type CuentaCheque, type FilaCheque, type MesCuenta, type MovCheque } from "@/lib/mercadopago/cheque-calculo";
-import { subirACarpeta } from "@/lib/google/drive";
+import { estaEnCarpeta, subirACarpeta } from "@/lib/google/drive";
 import { enviarMail, plantilla, escapar } from "@/lib/correo/mailer";
 import { urlPanel } from "@/lib/tienda/dominios";
 
@@ -210,8 +210,8 @@ async function avisar(org: string, problemas: string[]) {
   }
 }
 
-/** Una vuelta entera. Devuelve qué hizo, en criollo. */
-export async function vueltaCheque(org: string): Promise<string> {
+/** Una vuelta entera. Devuelve qué hizo, en criollo. `subirSiempre`: aunque no haya cambiado nada. */
+export async function vueltaCheque(org: string, subirSiempre = false): Promise<string> {
   const cfg = await una<{ carpeta_id: string; huella: string | null }>("select carpeta_id, huella from mp_cheque_config where organizacion_id = $1", [org]);
   if (!cfg) throw new ErrorErp("El reporte del impuesto al cheque no está configurado.");
   await consulta("update mp_cheque_config set vuelta_ts = now() where organizacion_id = $1", [org]);
@@ -224,7 +224,7 @@ export async function vueltaCheque(org: string): Promise<string> {
     // La huella es de lo que se ve: un Excel armado dos veces no sale byte por byte igual.
     const huella = createHash("sha256").update(JSON.stringify(r.empresas.map((e) => [e.pestana, e.cuentas.map((c) => [c.email, c.cvu]), e.filas]))).digest("hex");
     let subido = false;
-    if (huella !== cfg.huella) {
+    if (subirSiempre || huella !== cfg.huella || !(await estaEnCarpeta(org, cfg.carpeta_id, NOMBRE_ARCHIVO))) {
       const id = await subirACarpeta(org, cfg.carpeta_id, { nombre: NOMBRE_ARCHIVO, contenido: await excelCheque(r), tipo: XLSX });
       await consulta("update mp_cheque_config set archivo_id = $2, huella = $3, subido_ts = now() where organizacion_id = $1", [org, id, huella]);
       subido = true;

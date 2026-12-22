@@ -12,7 +12,7 @@ const PAGINA = "/administracion/mercadopago/cheque";
 export async function accionActualizarCheque(_fd: FormData): Promise<{ ok: boolean; mensaje?: string }> {
   const s = await entrarErp("mercadopago_ver");
   await lanzarTarea(s.org.id, s.usuario.id, "cheque", "Impuesto al cheque", async () => {
-    const r = await vueltaCheque(s.org.id);
+    const r = await vueltaCheque(s.org.id, true);
     revalidatePath(PAGINA);
     return r;
   });

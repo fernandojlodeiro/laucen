@@ -19,7 +19,7 @@ Menú **Administración › [Impuesto al cheque](/administracion/mercadopago/che
 
 - Arriba, el enlace al archivo, cuándo se subió y revisó por última vez y, en rojo, lo que esté fallando.
 - La lista de cuentas de Mercado Pago, con su empresa, su CVU y si está conectada.
-- **"Actualizar ahora"**, arriba a la derecha.
+- **"Actualizar ahora"**, arriba a la derecha: rehace el archivo y lo sube al Drive, haya cambios o no.
 
 ## Cómo se hace
 
@@ -42,6 +42,7 @@ Menú **Administración › [Impuesto al cheque](/administracion/mercadopago/che
 - **"sin dato"**: no hay información de esa cuenta en ese mes (cuenta sin conectar o reporte que no llegó). No es cero.
 - **"(incompleto)"**: el número suma sólo lo que hay; falta alguna cuenta o mes. La última columna dice cuál.
 - Cada empresa tiene un mes de arranque: su pestaña empieza ahí y no se piden meses anteriores.
+- Si borrás el archivo del Drive, se vuelve a crear en la próxima revisión o al tocar "Actualizar ahora". Si lo tenés abierto en tu computadora, cerralo y volvé a abrirlo para ver lo último.
 - Sólo entran meses terminados. Desde el día 2 se le pide a Mercado Pago el mes anterior de cada cuenta, y el archivo se actualiza solo.
 - Si una cuenta se desconecta, el mes no llega o no se puede subir el archivo, les llega un mail a los superadministradores.
 
