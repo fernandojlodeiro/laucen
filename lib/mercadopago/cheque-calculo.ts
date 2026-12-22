@@ -115,12 +115,12 @@ const sumar = (celdas: Celda[]): Celda => {
   return { valor: con.length ? redondo(con.reduce((t, c) => t + c.valor!, 0)) : null, incompleto: con.length > 0 && (con.length < celdas.length || con.some((c) => c.incompleto)) };
 };
 
-/** Las filas de una empresa: un renglón por mes desde el inicio del primer ejercicio con datos hasta `ultimo` (el
- *  último mes terminado) y, al cierre de cada ejercicio (o al final, el acumulado del que está en curso), su total. */
-export function tablaCheque(cuentas: CuentaCheque[], cierre: number, ultimo: string): FilaCheque[] {
-  const conDato = cuentas.flatMap((c) => [...c.meses.keys()]).filter((m) => m <= ultimo).sort();
+/** Las filas de una empresa: un renglón por mes desde `desde` (sin él, desde el inicio del primer ejercicio con
+ *  datos) hasta `ultimo` (el último mes terminado) y, al cierre de cada ejercicio (o al final, el acumulado del que está en curso), su total. */
+export function tablaCheque(cuentas: CuentaCheque[], cierre: number, ultimo: string, desde?: string | null): FilaCheque[] {
+  const conDato = cuentas.flatMap((c) => [...c.meses.keys()]).filter((m) => m <= ultimo && (!desde || m >= desde)).sort();
   if (!conDato.length) return [];
-  const meses = mesesEntre(ejercicioDe(conDato[0], cierre).desde, ultimo);
+  const meses = mesesEntre(desde ?? ejercicioDe(conDato[0], cierre).desde, ultimo);
   const filas: FilaCheque[] = [];
   let delEjercicio: FilaCheque[] = [];
   for (const mes of meses) {
@@ -141,7 +141,7 @@ export function tablaCheque(cuentas: CuentaCheque[], cierre: number, ultimo: str
         titulo: mes === e.hasta ? `Total ejercicio ${e.nombre}` : `Acumulado ejercicio ${e.nombre} (a ${mesVisible(mes)})`,
         cuentas: cuentas.map((_, i) => ({ cobros: sumar(del.map((f) => f.cuentas[i].cobros)), pagos: sumar(del.map((f) => f.cuentas[i].pagos)), total: sumar(del.map((f) => f.cuentas[i].total)) })),
         total: sumar(del.map((f) => f.total)),
-        falta: cuentas.filter((c) => del.length && mesesEntre(e.desde, mes).some((m) => !c.meses.has(m))).map((c) => c.nombre),
+        falta: cuentas.filter((c) => del.length && mesesEntre(desde && desde > e.desde ? desde : e.desde, mes).some((m) => !c.meses.has(m))).map((c) => c.nombre),
       });
       delEjercicio = [];
     }

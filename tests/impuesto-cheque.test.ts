@@ -39,4 +39,8 @@ test("ejercicios y marcas de incompleto", () => {
   const acumulado = filas.at(-1)!;
   assert.equal(acumulado.titulo, "Acumulado ejercicio 2026/27 (a 07/2026)");
   assert.deepEqual(acumulado.cuentas[0].total, { valor: 21, incompleto: false });
+  // Con mes de arranque no sale nada anterior, y el ejercicio se controla desde ahí.
+  const desde = tablaCheque([{ nombre: "a", meses: new Map([["2025-12", mes(5)], ["2026-01", mes(7)]]) }], 12, "2026-01", "2026-01");
+  assert.deepEqual(desde.map((f) => f.titulo), ["01/2026", "Acumulado ejercicio 2026 (a 01/2026)"]);
+  assert.deepEqual(desde[1].cuentas[0].total, { valor: 8, incompleto: false });
 });

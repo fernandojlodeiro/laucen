@@ -41,6 +41,7 @@ Menú **Administración › [Impuesto al cheque](/administracion/mercadopago/che
 - Al cierre de cada ejercicio hay una fila de total; el ejercicio en curso muestra el acumulado.
 - **"sin dato"**: no hay información de esa cuenta en ese mes (cuenta sin conectar o reporte que no llegó). No es cero.
 - **"(incompleto)"**: el número suma sólo lo que hay; falta alguna cuenta o mes. La última columna dice cuál.
+- Cada empresa tiene un mes de arranque: su pestaña empieza ahí y no se piden meses anteriores.
 - Sólo entran meses terminados. Desde el día 2 se le pide a Mercado Pago el mes anterior de cada cuenta, y el archivo se actualiza solo.
 - Si una cuenta se desconecta, el mes no llega o no se puede subir el archivo, les llega un mail a los superadministradores.
 

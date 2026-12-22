@@ -24,6 +24,8 @@ create table if not exists mp_cheque_empresa (
   primary key (organizacion_id, emisor_id)
 );
 alter table mp_cheque_empresa enable row level security;
+-- Desde qué mes se informa cada empresa ("AAAA-MM"): lo anterior no sale en su pestaña ni se pide.
+alter table mp_cheque_empresa add column if not exists desde_mes text;
 
 -- Lo que se sabe de cada cuenta de Mercado Pago, por su mail: el CVU (es con lo que el contador informa a ARCA) y, para
 -- las que todavía no se conectaron, de qué empresa son. Una cuenta de acá que no está conectada sale como «sin dato» y

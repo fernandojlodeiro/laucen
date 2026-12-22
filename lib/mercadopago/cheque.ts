@@ -23,14 +23,14 @@ import { urlPanel } from "@/lib/tienda/dominios";
 
 export const NOMBRE_ARCHIVO = "Reporte de impuesto al cheque.xlsx";
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-/** Desde cuándo se piden reportes (el primer mes que se bajó con las columnas de impuestos). */
+/** Desde cuándo se piden reportes si la empresa no tiene su propio mes de arranque. */
 const PRIMER_MES = "2025-07";
 
 export type CuentaInfo = {
   conexionId: number | null; email: string; emisorId: number | null; cvu: string | null; estado: "activa" | "desconectada" | "sin conectar";
   meses: Map<string, MesCuenta>; problemas: string[];
 };
-export type EmpresaCheque = { emisorId: number; pestana: string; cierre: number; cuentas: CuentaInfo[]; filas: FilaCheque[] };
+export type EmpresaCheque = { emisorId: number; pestana: string; cierre: number; desde: string | null; cuentas: CuentaInfo[]; filas: FilaCheque[] };
 export type Reporte = { ultimo: string; empresas: EmpresaCheque[]; sinEmpresa: CuentaInfo[]; problemas: string[] };
 
 const soloNumeros = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "");
@@ -75,8 +75,8 @@ const ultimoMesCerrado = () => mesMas(mesArgentino(new Date()), -1);
 
 export async function armarReporte(org: string): Promise<Reporte> {
   const ultimo = ultimoMesCerrado();
-  const emisores = await consulta<{ emisor_id: number; pestana: string; cierre_mes: number; cuit: string }>(`
-    select x.emisor_id::int, x.pestana, x.cierre_mes, e.cuit::text from mp_cheque_empresa x join emisor e on e.id = x.emisor_id
+  const emisores = await consulta<{ emisor_id: number; pestana: string; cierre_mes: number; desde_mes: string | null; cuit: string }>(`
+    select x.emisor_id::int, x.pestana, x.cierre_mes, x.desde_mes, e.cuit::text from mp_cheque_empresa x join emisor e on e.id = x.emisor_id
      where x.organizacion_id = $1 order by x.emisor_id`, [org]);
   const conexiones = await consulta<{ id: number; email: string | null; nombre: string | null; mp_user_id: string; estado: string }>(
     "select id::int, email, nombre, mp_user_id::text, estado from mp_conexion where organizacion_id = $1 order by id", [org]);
@@ -101,7 +101,7 @@ export async function armarReporte(org: string): Promise<Reporte> {
     const suyas = cuentas.filter((c) => c.emisorId === e.emisor_id);
     // Las que no se sabe de quién son pueden ser de cualquiera: los totales de las dos quedan incompletos.
     const columnas: CuentaCheque[] = [...suyas, ...sinEmpresa].map((c) => ({ nombre: c.email, meses: c.meses }));
-    return { emisorId: e.emisor_id, pestana: e.pestana, cierre: e.cierre_mes, cuentas: [...suyas, ...sinEmpresa], filas: tablaCheque(columnas, e.cierre_mes, ultimo) };
+    return { emisorId: e.emisor_id, pestana: e.pestana, cierre: e.cierre_mes, desde: e.desde_mes, cuentas: [...suyas, ...sinEmpresa], filas: tablaCheque(columnas, e.cierre_mes, ultimo, e.desde_mes) };
   });
   const problemas: string[] = [];
   const dia = new Date(Date.now() - 3 * 3600_000).getUTCDate();
@@ -176,7 +176,8 @@ async function pedirFaltantes(org: string, r: Reporte): Promise<number> {
   let n = 0;
   const cuentas = [...new Map(r.empresas.flatMap((e) => e.cuentas).concat(r.sinEmpresa).filter((c) => c.conexionId != null).map((c) => [c.conexionId!, c])).values()];
   for (const c of cuentas.filter((x) => x.estado === "activa")) {
-    const faltan = mesesEntre(PRIMER_MES, r.ultimo).filter((m) => !c.meses.has(m));
+    const desde = r.empresas.find((e) => e.emisorId === c.emisorId)?.desde ?? PRIMER_MES;
+    const faltan = mesesEntre(desde, r.ultimo).filter((m) => !c.meses.has(m));
     if (!faltan.length) continue;
     const cola = colaEnTabla("mp_export_item", c.conexionId!, org);
     // La configuración del reporte (las columnas de impuestos), si la cuenta todavía no la tiene.
