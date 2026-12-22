@@ -326,7 +326,7 @@ export async function revisarFacturadas(org: string, hastaMs: number, pedidoId: 
       join lateral (select greatest(
               (select max(m.fecha) from meli_mensaje m where m.pedido_id = p.id and not m.de_vendedor),
               (select max(x.ts) from chat_mensaje x join chat c on c.id = x.chat_id where c.cliente_id = p.cliente_id and x.direccion = 'entrante' and x.ts >= p.creado_ts)) ultimo) u on true
-     where cb.organizacion_id = $1 and ${sqlFacturaVigente("cb")} and cb.autorizado_ts > now() - interval '60 days'
+     where cb.organizacion_id = $1 and ${sqlFacturaVigente("cb")} and not cb.interno and cb.autorizado_ts > now() - interval '60 days'
        and (p.factura_retenida is null or ${SQL_RETENIDA_POR_LECTURA})
        and u.ultimo > cb.autorizado_ts and u.ultimo > coalesce((p.factura_revision ->> 'ts')::timestamptz, '-infinity')
        and ($2::bigint is null or p.id = $2)
@@ -342,7 +342,7 @@ export async function revisarFacturadas(org: string, hastaMs: number, pedidoId: 
       join lateral (select greatest(
               (select max(m.fecha) from meli_mensaje m where m.pedido_id = p.id and not m.de_vendedor),
               (select max(x.ts) from chat_mensaje x join chat c on c.id = x.chat_id where c.cliente_id = p.cliente_id and x.direccion = 'entrante' and x.ts >= p.creado_ts)) ultimo) u on true
-     where p.organizacion_id = $1 and p.factura_retenida is not null and ${SQL_RETENIDA_POR_LECTURA}
+     where p.organizacion_id = $1 and not p.sin_factura and p.factura_retenida is not null and ${SQL_RETENIDA_POR_LECTURA}
        and p.factura_retenida_ts > now() - interval '60 days' and u.ultimo > (p.factura_revision ->> 'ts')::timestamptz
        and not exists (select 1 from comprobante cb where cb.pedido_id = p.id and ${sqlFacturaVigente("cb")})
        and ($2::bigint is null or p.id = $2)

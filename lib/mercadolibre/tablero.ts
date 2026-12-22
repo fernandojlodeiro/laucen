@@ -9,6 +9,7 @@
 // enlace (Envíos, Pedidos, Reclamos, Preguntas, Vincular con ML), para que la
 // cuenta del tablero y la de la lista coincidan.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { sqlReservaSinPagar } from "@/lib/pedidos/reserva";
 import { SQL_SIN_RESPONDER } from "@/lib/mercadolibre/sql-mensajes";
 import { consulta } from "@/lib/erp/base";
@@ -82,6 +83,7 @@ export async function metricasPorCanal(org: string, canales: number[], { soloMl 
   const poner = (canal: number, f: (x: Metricas) => void) => { const x = m.get(canal); if (x) f(x); };
   const q = <T extends Record<string, unknown>>(sql: string) => consulta<T & { canal: number }>(sql, [org, canales]);
 
+  const visible = sqlVentaVisible(await verTodo(), "p.id");
   const [pubs, envios, pedidos, preguntas, mensajes, reclamos, ventas] = await Promise.all([
     q<{ total: number; activas: number; pausadas: number; con_cuestiones: number; sin_producto: number; sin_producto_activas: number }>(`
       select canal_id::int canal, count(distinct item_id)::int total,
@@ -141,7 +143,7 @@ export async function metricasPorCanal(org: string, canales: number[], { soloMl 
              coalesce(sum(p.total_ars) filter (where (p.fecha at time zone '${ZONA}')::date = (now() at time zone '${ZONA}')::date), 0) hoy_ars,
              coalesce(sum(p.total_usd) filter (where (p.fecha at time zone '${ZONA}')::date = (now() at time zone '${ZONA}')::date), 0) hoy_usd,
              count(*)::int siete, coalesce(sum(p.total_ars), 0) siete_ars, coalesce(sum(p.total_usd), 0) siete_usd
-        from pedido p where p.organizacion_id = $1 and p.canal_id = any($2::bigint[]) and p.estado not in ('cancelado', 'presupuesto')
+        from pedido p where p.organizacion_id = $1 and p.canal_id = any($2::bigint[]) and ${visible} and p.estado not in ('cancelado', 'presupuesto')
          and p.fecha > now() - interval '7 days' group by p.canal_id`),
   ]);
   for (const f of pubs) poner(f.canal, (x) => { x.publicaciones = { total: f.total, activas: f.activas, pausadas: f.pausadas, conCuestiones: f.con_cuestiones, sinProducto: f.sin_producto, sinProductoActivas: f.sin_producto_activas }; });

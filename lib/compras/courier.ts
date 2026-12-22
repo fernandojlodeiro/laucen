@@ -4,6 +4,7 @@
 // En pesos se muestra al dólar de hoy (costo de reposición) y, al grabar, el último costo en pesos queda al dólar
 // del día de ingreso. La compra no mueve stock.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { consulta, una, enTransaccion, ErrorErp } from "@/lib/erp/base";
 
 export type Compra = { id: number; nombre: string; proveedor: string | null; ingreso_ts: Date | null; flete_usd_kg: number; courier_pct: number;
@@ -81,6 +82,7 @@ export type FilaControl = {
 };
 
 export async function controlStock(org: string, compraId: number | null): Promise<FilaControl[]> {
+  const visible = sqlVentaVisible(await verTodo(), "e.pedido_id");
   return consulta<FilaControl>(`
     with l as (
       select c.id compra_id, c.nombre compra, c.ingreso_ts, l.variacion_id, l.sku, l.descripcion, l.orden, l.id,
@@ -95,7 +97,7 @@ export async function controlStock(org: string, compraId: number | null): Promis
              coalesce(sum(e.cantidad) filter (where e.variacion_id = l.variacion_id and e.origen <> 'ml'), 0) otros,
              coalesce(sum(e.cantidad * k.cantidad) filter (where k.variacion_componente_id is not null), 0) kits
         from l
-        join venta_estadistica e on e.organizacion_id = $1 and l.ingreso_ts is not null and e.fecha >= l.ingreso_ts
+        join venta_estadistica e on e.organizacion_id = $1 and ${visible} and l.ingreso_ts is not null and e.fecha >= l.ingreso_ts
                                 and e.estado not in ('cancelled', 'cancelado', 'invalid')
         left join kit_componente k on k.variacion_kit_id = e.variacion_id and k.variacion_componente_id = l.variacion_id
        where e.variacion_id = l.variacion_id or k.variacion_componente_id is not null

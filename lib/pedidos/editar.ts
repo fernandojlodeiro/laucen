@@ -8,6 +8,7 @@
 // agregarLineas (lib/pedidos), así la reserva de stock sigue sola: lo que se
 // saca se libera y lo que se suma se reserva (si el pedido ya reservaba).
 
+import { verTodo } from "@/lib/ver-todo";
 import { una, enTransaccion, ErrorErp } from "@/lib/erp/base";
 import { agregarLineas, quitarLineas, type LineaEntrada } from "@/lib/pedidos";
 import { convertir, type Moneda } from "@/lib/moneda";
@@ -15,10 +16,11 @@ import { avisarStockMl } from "@/lib/tienda/pagos/confirmar";
 
 /** ¿Se puede editar? null = sí; si no, el motivo. */
 export async function motivoNoEditable(org: string, pedidoId: number): Promise<string | null> {
-  const p = await una<{ estado: string; estado_pago: string; canal_tipo: string; picking: boolean; factura: boolean }>(`
+  const p = await una<{ estado: string; estado_pago: string; canal_tipo: string; picking: boolean; factura: boolean; fiscal: boolean }>(`
     select p.estado, p.estado_pago, c.tipo canal_tipo,
            exists (select 1 from picking_pedido pp where pp.pedido_id = p.id) picking,
-           exists (select 1 from comprobante cb where cb.pedido_id = p.id and cb.estado in ('autorizado', 'pendiente')) factura
+           exists (select 1 from comprobante cb where cb.pedido_id = p.id and cb.estado in ('autorizado', 'pendiente')) factura,
+           exists (select 1 from comprobante cb where cb.pedido_id = p.id and cb.estado in ('autorizado', 'pendiente') and not cb.interno) fiscal
       from pedido p join canal c on c.id = p.canal_id where p.id = $1 and p.organizacion_id = $2`, [pedidoId, org]);
   if (!p) return "El pedido no existe.";
   if (p.estado === "presupuesto") return null;
@@ -26,7 +28,7 @@ export async function motivoNoEditable(org: string, pedidoId: number): Promise<s
   if (!["nuevo", "pagado"].includes(p.estado)) return "Ya está en preparación o más adelante: no se edita.";
   if (p.estado_pago === "pagado") return "Ya está pagado: no se edita.";
   if (p.picking) return "Ya entró en un lote de picking: no se edita.";
-  if (p.factura) return "Ya tiene factura: no se edita.";
+  if (p.factura) return p.fiscal || (await verTodo()) ? "Ya tiene factura: no se edita." : "Este pedido ya no se edita.";
   return null;
 }
 

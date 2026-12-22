@@ -1,6 +1,8 @@
 // Pedidos como lista configurable (lib/listas/tipos.ts): catálogo de campos y
 // la consulta con los filtros de la pantalla (la comparten la pantalla y su Excel).
 
+import { verTodo, sqlComprobanteVisible, sqlFrenoCc } from "@/lib/ver-todo";
+import { nombreInterno } from "@/lib/arca/nombre";
 import { sqlReservaSinPagar } from "@/lib/pedidos/reserva";
 import Link from "next/link";
 import { Estado, url } from "@/app/componentes/erp";
@@ -83,12 +85,13 @@ const lineasDe = (f: Record<string, unknown>) => (f.cantidades as LineaLista[] |
 const RENGLON = "h-5 flex items-center whitespace-nowrap";
 
 // La factura del pedido (la última autorizada): su número y el enlace a verla.
-const FACTURA = `(select json_build_object('id', cb.id, 'tipo', cb.tipo_cbte, 'pv', cb.punto_venta, 'n', cb.numero) from comprobante cb
-    where cb.pedido_id = p.id and cb.estado = 'autorizado' and cb.tipo_cbte in (1, 6, 11) order by cb.id desc limit 1)`;
-type FacturaLista = { id: number; tipo: number; pv: number; n: number | null };
-const textoFactura = (x: FacturaLista) => `${nombreTipo(x.tipo)} ${numeroCbte(x.pv, x.n)}`;
+const sqlFactura = (ve: boolean) => `(select json_build_object('id', cb.id, 'tipo', cb.tipo_cbte, 'pv', cb.punto_venta, 'n', cb.numero, 'interno', cb.interno, 'pedido', cb.pedido_id) from comprobante cb
+    where cb.pedido_id = p.id and cb.estado = 'autorizado' and cb.tipo_cbte in (1, 6, 11) and ${sqlComprobanteVisible(ve)} order by cb.id desc limit 1)`;
+type FacturaLista = { id: number; tipo: number; pv: number; n: number | null; interno?: boolean; pedido?: number };
+const interna = (x: FacturaLista) => nombreInterno({ tipo_cbte: x.tipo, numero: x.n, pedido_id: x.pedido });
+const textoFactura = (x: FacturaLista) => (x.interno ? interna(x) : `${nombreTipo(x.tipo)} ${numeroCbte(x.pv, x.n)}`);
 /** En pantalla, corto (Fer, 7/10): la letra y el número, sin "Factura" ni el punto de venta ("B 1234"). */
-const facturaCorta = (x: FacturaLista) => `${nombreTipo(x.tipo).slice(-1)} ${x.n ?? "…"}`;
+const facturaCorta = (x: FacturaLista) => (x.interno ? interna(x) : `${nombreTipo(x.tipo).slice(-1)} ${x.n ?? "…"}`);
 
 // Los avisos del seguimiento de un pedido sin pagar (lib/pedidos/seguimiento.ts), en orden, y si el cliente escribió después.
 const TIPOS_AVISO = "('recibido', 'pago_incompleto', 'recordatorio', 'ultimo_dia', 'reserva_anulada')";
@@ -136,7 +139,7 @@ const CAMPOS: Campo[] = [
     celda: (f, c) => <div className="text-right tabular-nums">{lineasDe(f).map((l, i) => <div key={i} className={`${RENGLON} justify-end`}>{enVista({ ars: Number(l.ars), usd: Number(l.usd) }, c.moneda)}</div>)}</div>,
   },
   {
-    clave: "factura", titulo: "Factura", sql: FACTURA, orden: false,
+    clave: "factura", titulo: "Factura", sql: sqlFactura(true), orden: false,
     valor: (f) => f.factura ? textoFactura(f.factura as FacturaLista) : null,
     celda: (f) => {
       const x = f.factura as FacturaLista | null;
@@ -210,7 +213,7 @@ const BUSCA_EN: CampoBusqueda[] = [
   // Todo lo que se ve en la pantalla (Fer, 6/10): los productos, el estado y la factura.
   { de: "select 1 from pedido_linea l left join variacion v on v.id = l.variacion_id where l.pedido_id = p.id", campos: ["l.titulo", "l.sku", "v.sku", "titulo_variacion(v.id)"] },
   `(case p.estado ${Object.entries(ESTADOS_PEDIDO).map(([k, v]) => `when '${k}' then '${v}'`).join(" ")} end)`,
-  { de: "select 1 from comprobante cb where cb.pedido_id = p.id and cb.estado = 'autorizado'", campos: ["lpad(cb.punto_venta::text, 5, '0') || '-' || lpad(cb.numero::text, 8, '0')", "cb.numero::text"] },
+  { de: "select 1 from comprobante cb where cb.pedido_id = p.id and cb.estado = 'autorizado' and not cb.interno", campos: ["lpad(cb.punto_venta::text, 5, '0') || '-' || lpad(cb.numero::text, 8, '0')", "cb.numero::text"] },
 ];
 
 export const LISTA_PEDIDOS: Lista = {
@@ -220,13 +223,14 @@ export const LISTA_PEDIDOS: Lista = {
   permiso: "pedidos_ver",
   vistas: true,
   porDefecto: "fecha",
-  campos: CAMPOS,
+  // La columna de la factura muestra los «Pedido FC» sólo a quien tiene «Ver todo».
+  campos: async () => { const ve = await verTodo(); return CAMPOS.map((c) => (c.clave === "factura" ? { ...c, sql: sqlFactura(ve) } : c)); },
   // Nº, fecha, cliente, lo que compró (cantidad, producto, precio), total, canal, estado, pago y factura (Fer, 6/10).
   enPantalla: ["id", "fecha", "cliente", "cantidades", "productos", "precios", "total", "canal", "estado", "pago", "factura"],
   siempre: `p.id::int id, p.canal_id::int canal_id, p.cliente_id::int cliente_id, p.carrito_ultimo_evento_ts espera_ts, p.moneda moneda_pedido,
     case when ${sqlReservaSinPagar("p")} then to_char(p.reserva_hasta, 'DD/MM') end reserva_hasta,
     case when ${sqlReservaSinPagar("p")} then (p.reserva_hasta - (now() at time zone 'America/Argentina/Buenos_Aires')::date)::int end reserva_faltan,
-    case when p.estado_pago = 'a_convenir' then cc_motivo_freno(p.id) end freno_cc,
+    case when p.estado_pago = 'a_convenir' then ${sqlFrenoCc(false, "p.id")} end freno_cc,
     ${SQL_AVISOS} avisos, ${SQL_CONTESTO} contesto`,
   consulta: async (ctx, sp) => {
     const f = filtrosPedidos(sp);

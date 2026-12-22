@@ -10,6 +10,7 @@
 //   · Cuánto duró cada compra (historialProducto, duracionCompras): desde que llega (o desde que se terminó la anterior,
 //     si todavía quedaba) hasta que lo vendido alcanza su cantidad.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import type ExcelJS from "exceljs";
 import { consulta, una, enTransaccion, ErrorErp } from "@/lib/erp/base";
 import { abrirLibro, valorCelda } from "@/lib/importar/leer";
@@ -270,13 +271,14 @@ export async function historialProducto(org: string, productoId: number): Promis
   if (!compras.length) return [];
   const desde = compras.reduce((m, c) => (c.llegada < m ? c.llegada : m), compras[0].llegada);
   // Ventas del producto (todas sus variaciones, y las de los kits que lo llevan) desde la primera llegada.
+  const visible = sqlVentaVisible(await verTodo(), "e.pedido_id");
   const ventas = await consulta<{ dia: string; uds: number }>(`
     with vs as (select id from variacion where producto_id = $2 and organizacion_id = $1)
     select (e.fecha at time zone 'America/Argentina/Buenos_Aires')::date::text dia,
            sum(case when e.variacion_id in (select id from vs) then e.cantidad else e.cantidad * k.cantidad end)::float8 uds
       from venta_estadistica e
       left join kit_componente k on k.variacion_kit_id = e.variacion_id and k.variacion_componente_id in (select id from vs)
-     where e.organizacion_id = $1 and e.fecha >= $3::date and e.estado not in ('cancelled', 'cancelado', 'invalid')
+     where e.organizacion_id = $1 and ${visible} and e.fecha >= $3::date and e.estado not in ('cancelled', 'cancelado', 'invalid')
        and (e.variacion_id in (select id from vs) or k.variacion_componente_id is not null)
      group by 1 order by 1`, [org, productoId, desde]);
   return duracionCompras(compras, ventas.map((x) => [x.dia, x.uds])).map(({ producto_id: _p, ...c }) => c);

@@ -10,6 +10,7 @@ import { intentar, texto, numero, id } from "@/lib/erp/acciones";
 import { hoyAR, formatear } from "@/lib/moneda";
 import { formatearNumero } from "@/lib/numeros";
 import { imputar, movimientoCc, imputarAutomatico, type Tercero } from "@/lib/administracion/cc";
+import { puedeVerTodo } from "@/lib/ver-todo";
 import { emitirRecibo, anularRecibo, type Medio, type Retencion } from "@/lib/administracion/tesoreria";
 
 const BASE = "/administracion/cuentas-corrientes";
@@ -97,7 +98,7 @@ export async function accionSaldoInicial(fd: FormData) {
       const ars = signo * importe;
       await movimientoCc(c, s.org.id, { tercero: t, terceroId, fecha: f, vencimiento: f, tipo: "saldo_inicial", importe: ars, importeArs: ars,
         importeUsd: Math.round((ars / tc) * 100) / 100, descripcion: "Saldo inicial", emisorId: id(fd, "emisor") || null });
-      await imputarAutomatico(c, s.org.id, t, terceroId);
+      await imputarAutomatico(c, s.org.id, t, terceroId, !puedeVerTodo(s));
     });
     revalidatePath(BASE);
     return "Saldo inicial cargado.";

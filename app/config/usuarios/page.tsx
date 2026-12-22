@@ -6,6 +6,8 @@
 // «Administrar roles»; a un superadministrador sólo lo toca otro (y al dueño,
 // nadie).
 
+import { puedeVerTodo } from "@/lib/ver-todo";
+import { Interruptor } from "@/app/radar/Piezas";
 import Link from "next/link";
 import { consulta } from "@/lib/erp/base";
 import { PERMISOS, FUNCIONES, tienePermiso, type PermisoKey, type Permisos } from "@/lib/permisos";
@@ -21,7 +23,7 @@ import {
 import { fecha } from "@/app/ventas/formato";
 import {
   accionCambiarRol, accionSuspender, accionReactivar, accionInvitar, accionCancelarInvitacion,
-  accionCrearRol, accionGuardarRol, accionBorrarRol, accionHacerSuperadmin, accionQuitarSuperadmin,
+  accionCrearRol, accionGuardarRol, accionBorrarRol, accionHacerSuperadmin, accionQuitarSuperadmin, accionVerTodo,
 } from "./acciones";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +59,7 @@ export default async function Usuarios({ searchParams }: { searchParams: Promise
   const esFer = await sosVos();
   const puedeEditar = tienePermiso(s.permisos, "gestionar_equipo") || esFer;
   const puedeRoles = puedeEditar && (tienePermiso(s.permisos, "roles_administrar") || esFer);
+  const ve = puedeVerTodo(s);
   const q = sp.q?.trim() ?? "";
   const comienza = sp.contiene !== "1";
   const filtros = { q: q || null, contiene: comienza ? null : "1" };
@@ -64,9 +67,9 @@ export default async function Usuarios({ searchParams }: { searchParams: Promise
   const rolAbierto = puedeRoles ? sp.rol ?? "" : "";
 
   const [todos, roles] = await Promise.all([
-    consulta<{ id: string; nombre: string; email: string; rol_id: string | null; rol: string | null; estado: keyof typeof ESTADOS; creada_el: Date; registrado: boolean; superadmin: boolean; dueno: boolean }>(`
+    consulta<{ id: string; nombre: string; email: string; rol_id: string | null; rol: string | null; estado: keyof typeof ESTADOS; creada_el: Date; registrado: boolean; superadmin: boolean; dueno: boolean; ver_todo: boolean }>(`
       select m.id, u.nombre, u.email, m.rol_id, r.nombre rol, m.estado::text estado, m.creada_el, u.auth_id is not null registrado,
-             m.superadmin, o.dueno_usuario_id is not distinct from m.usuario_id dueno
+             m.superadmin, o.dueno_usuario_id is not distinct from m.usuario_id dueno, m.ver_todo
         from membresias m join usuarios u on u.id = m.usuario_id join organizaciones o on o.id = m.organizacion_id left join roles r on r.id = m.rol_id
        where m.organizacion_id = $1 order by m.superadmin desc, u.nombre`, [s.org.id]),
     consulta<{ id: string; nombre: string; permisos: Permisos; protegido: boolean; miembros: number }>(`
@@ -137,10 +140,10 @@ export default async function Usuarios({ searchParams }: { searchParams: Promise
       <div className={`${CAJA_TABLA} mb-3`}>
         <table className={TABLA}>
           <thead className={THEAD}>
-            <tr><th className={TH}>Nombre</th><th className={TH}>Mail</th><th className={TH}>Rol</th><th className={TH}>Estado</th><th className={TH}>Desde</th>{puedeEditar && <th />}</tr>
+            <tr><th className={TH}>Nombre</th><th className={TH}>Mail</th><th className={TH}>Rol</th><th className={TH}>Estado</th><th className={TH}>Desde</th>{ve && <th className={TH}>Ver todo</th>}{puedeEditar && <th />}</tr>
           </thead>
           <tbody>
-            {miembros.length === 0 && <tr><td colSpan={6} className={`${TD} text-[#5C6B76]`}>{q ? "Nadie coincide." : "Todavía no hay nadie."}</td></tr>}
+            {miembros.length === 0 && <tr><td colSpan={ve ? 7 : 6} className={`${TD} text-[#5C6B76]`}>{q ? "Nadie coincide." : "Todavía no hay nadie."}</td></tr>}
             {miembros.map((m) => {
               const [textoEstado, tono] = ESTADOS[m.estado] ?? [m.estado, "gris"];
               const soyYo = m.id === s.membresia.id;
@@ -150,7 +153,7 @@ export default async function Usuarios({ searchParams }: { searchParams: Promise
                 <tr key={m.id} className={`${TR} bg-[#FAFBFC]`}>
                   <td className={`${TD} font-semibold`}>{m.nombre}</td>
                   <td className={TD}>{m.email}</td>
-                  <td colSpan={4} className={TD}>
+                  <td colSpan={ve ? 5 : 4} className={TD}>
                     <form action={accionCambiarRol} className="flex flex-wrap items-center gap-2">
                       <input type="hidden" name="id" value={m.id} />
                       <select name="rol" defaultValue={m.rol_id ?? ""} className={CAMPO} aria-label="Rol" autoFocus>
@@ -180,6 +183,12 @@ export default async function Usuarios({ searchParams }: { searchParams: Promise
                     {m.estado === "INVITADO" && <div className="text-[10px] text-[#5C6B76]">{m.registrado ? "Tiene cuenta: queda activo la próxima vez que entre" : "Tiene que registrarse con este mail"}</div>}
                   </td>
                   <td className={TD}>{fecha(m.creada_el)}</td>
+                  {ve && (
+                    <td className={TD}>
+                      <Interruptor compacto accion={accionVerTodo} prendido={m.superadmin || m.ver_todo} campos={{ id: m.id, valor: m.ver_todo ? "0" : "1" }}
+                        etiqueta="Ver todo" deshabilitado={!puedeEditar || m.superadmin} />
+                    </td>
+                  )}
                   {puedeEditar && (
                     <td className={`${TD} text-right whitespace-nowrap`}>
                       <span className="inline-flex items-center gap-1">

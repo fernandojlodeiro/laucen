@@ -10,6 +10,10 @@
 alter table membresias add column if not exists superadmin boolean not null default false;
 alter table organizaciones add column if not exists dueno_usuario_id text references usuarios(id);
 
+-- «Ver todo» (orden #1235): permiso de la persona, no del rol. Sin él no se ven las marcas «Sin factura»,
+-- los comprobantes internos ni sus renglones. El superadministrador lo tiene siempre (lib/ver-todo.ts).
+alter table membresias add column if not exists ver_todo boolean not null default false;
+
 -- Las organizaciones que ya existían: el dueño es la primera persona activa
 -- con el rol de fábrica (Admin), o si no la primera activa.
 update organizaciones o set dueno_usuario_id = (
@@ -53,3 +57,25 @@ update roles set permisos = permisos || '{"market_pro_config": true}'::jsonb
 -- «Asignar cuenta corriente y límite» (7/10): no es un botón del menú; una vez al Admin de fábrica.
 update roles set permisos = permisos || '{"cc_asignar": true}'::jsonb
  where protegido and not (permisos ? 'cc_asignar');
+
+-- «Ver todo» para lo que se consulta con la sesión de la persona (asistente, API de datos): función y políticas
+-- restrictivas, que se suman a las de la organización.
+create or replace function public.ve_todo(org text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from membresias m join usuarios u on u.id = m.usuario_id
+                  where u.auth_id = auth.uid()::text and m.organizacion_id = org and m.estado <> 'SUSPENDIDO' and (m.superadmin or m.ver_todo))
+$$;
+drop policy if exists comprobante_ver_todo on comprobante;
+create policy comprobante_ver_todo on comprobante as restrictive for all to authenticated using (not interno or ve_todo(organizacion_id));
+drop policy if exists comprobante_linea_ver_todo on comprobante_linea;
+create policy comprobante_linea_ver_todo on comprobante_linea as restrictive for all to authenticated
+  using (ve_todo(organizacion_id) or not exists (select 1 from comprobante cb where cb.id = comprobante_id and cb.interno));
+drop policy if exists pedido_ver_todo on pedido;
+create policy pedido_ver_todo on pedido as restrictive for all to authenticated using (not sin_factura or ve_todo(organizacion_id));
+drop policy if exists cc_movimiento_ver_todo on cc_movimiento;
+create policy cc_movimiento_ver_todo on cc_movimiento as restrictive for all to authenticated using (not interno or ve_todo(organizacion_id));
+drop policy if exists asiento_ver_todo on asiento;
+create policy asiento_ver_todo on asiento as restrictive for all to authenticated using (not interno or ve_todo(organizacion_id));
+drop policy if exists asiento_linea_ver_todo on asiento_linea;
+create policy asiento_linea_ver_todo on asiento_linea as restrictive for all to authenticated
+  using (ve_todo(organizacion_id) or not exists (select 1 from asiento a where a.id = asiento_id and a.interno));

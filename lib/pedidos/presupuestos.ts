@@ -6,6 +6,7 @@
 // corriente, sin cobrar, sin picking ni factura, que no sea de Mercado Libre).
 // Las reglas viven en la base (pedido_a_presupuesto / presupuesto_a_pedido, db/ventas.sql).
 
+import { verTodo } from "@/lib/ver-todo";
 import { una, ErrorErp } from "@/lib/erp/base";
 import { avisarStockMl } from "@/lib/tienda/pagos/confirmar";
 import { fijarVencimiento } from "@/lib/pedidos/reserva";
@@ -35,16 +36,17 @@ export async function cambiarVigencia(org: string, pedidoId: number, vigencia: s
 
 /** ¿Se puede pasar a presupuesto? null = sí; si no, el motivo (para mostrar en la ficha). */
 export async function motivoNoPresupuesto(org: string, pedidoId: number): Promise<string | null> {
-  const p = await una<{ estado: string; estado_pago: string; canal_tipo: string; picking: boolean; factura: boolean }>(`
+  const p = await una<{ estado: string; estado_pago: string; canal_tipo: string; picking: boolean; factura: boolean; fiscal: boolean }>(`
     select p.estado, p.estado_pago, c.tipo canal_tipo,
            exists (select 1 from picking_pedido pp where pp.pedido_id = p.id) picking,
-           exists (select 1 from comprobante cb where cb.pedido_id = p.id and cb.estado in ('autorizado', 'pendiente')) factura
+           exists (select 1 from comprobante cb where cb.pedido_id = p.id and cb.estado in ('autorizado', 'pendiente')) factura,
+           exists (select 1 from comprobante cb where cb.pedido_id = p.id and cb.estado in ('autorizado', 'pendiente') and not cb.interno) fiscal
       from pedido p join canal c on c.id = p.canal_id where p.id = $1 and p.organizacion_id = $2`, [pedidoId, org]);
   if (!p) return "El pedido no existe.";
   if (p.canal_tipo === "mercadolibre") return "Una venta de Mercado Libre no se pasa a presupuesto.";
   if (!["nuevo", "pagado"].includes(p.estado)) return "Ya está en preparación o más adelante: no se pasa a presupuesto.";
   if (p.estado_pago === "pagado") return "Ya está pagado: no se pasa a presupuesto.";
   if (p.picking) return "Ya entró en un lote de picking: no se pasa a presupuesto.";
-  if (p.factura) return "Ya tiene factura: no se pasa a presupuesto.";
+  if (p.factura) return p.fiscal || (await verTodo()) ? "Ya tiene factura: no se pasa a presupuesto." : "Este pedido ya no se pasa a presupuesto.";
   return null;
 }

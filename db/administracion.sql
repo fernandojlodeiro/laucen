@@ -178,6 +178,8 @@ create index if not exists cc_tercero on cc_movimiento (organizacion_id, tercero
 create unique index if not exists cc_referencia on cc_movimiento (organizacion_id, referencia_tipo, referencia_id, tercero_tipo) where referencia_tipo is not null;
 alter table cc_movimiento enable row level security;
 select erp_politica_org('cc_movimiento');
+-- Renglón de un comprobante interno («Pedido FC / NC»): sólo lo ve quien tiene «Ver todo».
+alter table cc_movimiento add column if not exists interno boolean not null default false;
 
 create table if not exists cc_imputacion (
   id               bigint generated always as identity primary key,
@@ -319,6 +321,8 @@ create unique index if not exists asiento_origen on asiento (organizacion_id, or
 create index if not exists asiento_fecha on asiento (organizacion_id, fecha);
 alter table asiento enable row level security;
 select erp_politica_org('asiento');
+-- Asiento de una venta sin factura (venta, costo y cobro): sólo lo ve quien tiene «Ver todo».
+alter table asiento add column if not exists interno boolean not null default false;
 
 create table if not exists asiento_linea (
   id               bigint generated always as identity primary key,

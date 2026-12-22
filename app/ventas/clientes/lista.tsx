@@ -1,6 +1,7 @@
 // Clientes como lista configurable (lib/listas/tipos.ts): catálogo de campos y
 // la consulta con los filtros de la pantalla (la comparten la pantalla y su Excel).
 
+import { verTodo } from "@/lib/ver-todo";
 import Link from "next/link";
 import { url } from "@/app/componentes/erp";
 import { parametroBusqueda, sqlBusqueda, terminosBusqueda, type CampoBusqueda } from "@/lib/busqueda";
@@ -72,11 +73,14 @@ const BUSCA_EN: CampoBusqueda[] = [
   },
 ];
 
-const PEDIDOS = "(select count(*) from pedido p where p.cliente_id = c.id)";
-const ULTIMO = "(select max(p.fecha) from pedido p where p.cliente_id = c.id)";
+// Sus pedidos como los ve quien mira: sin «Ver todo», las ventas sin factura no cuentan (lib/ver-todo.ts).
+const deSusPedidos = (ve: boolean) => `from pedido p where p.cliente_id = c.id${ve ? "" : " and not p.sin_factura"}`;
 const deDireccion = (col: string) => `(select d.${col} from cliente_direccion d where d.cliente_id = c.id order by d.principal desc, d.id limit 1)`;
 
-const CAMPOS: Campo[] = [
+const camposDeClientes = (ve: boolean): Campo[] => {
+const PEDIDOS = `(select count(*) ${deSusPedidos(ve)})`;
+const ULTIMO = `(select max(p.fecha) ${deSusPedidos(ve)})`;
+return [
   { clave: "id", titulo: "N.º", sql: "c.id::int", formato: "entero", desc: false, celda: (f) => <Link href={`/ventas/clientes/${f.id}`} className="hover:underline text-[#5C6B76]">{f.id}</Link> },
   { clave: "nombre", titulo: "Nombre", sql: "c.nombre", ancho: 30, celda: (f) => <Link href={`/ventas/clientes/${f.id}`} className="font-semibold text-[#16577F] hover:underline">{f.nombre}</Link> },
   { clave: "razon_social", titulo: "Razón social", sql: "c.razon_social", ancho: 30 },
@@ -118,13 +122,14 @@ const CAMPOS: Campo[] = [
   },
   {
     clave: "comprado", titulo: "Total comprado", formato: "pesos",
-    sql: "(select coalesce(sum(p.total_ars), 0)::float from pedido p where p.cliente_id = c.id and p.estado not in ('presupuesto', 'cancelado', 'devuelto'))",
-    sqlUsd: "(select coalesce(sum(p.total_usd), 0)::float from pedido p where p.cliente_id = c.id and p.estado not in ('presupuesto', 'cancelado', 'devuelto'))",
+    sql: `(select coalesce(sum(p.total_ars), 0)::float ${deSusPedidos(ve)} and p.estado not in ('presupuesto', 'cancelado', 'devuelto'))`,
+    sqlUsd: `(select coalesce(sum(p.total_usd), 0)::float ${deSusPedidos(ve)} and p.estado not in ('presupuesto', 'cancelado', 'devuelto'))`,
   },
   campoFecha("ultimo", "Último pedido", ULTIMO),
   campoFecha("creado", "Alta", "c.creado_ts"),
   { clave: "notas", titulo: "Notas", sql: "c.notas", orden: false, ancho: 40 },
 ];
+};
 
 export const LISTA_CLIENTES: Lista = {
   pantalla: "clientes",
@@ -133,7 +138,7 @@ export const LISTA_CLIENTES: Lista = {
   permiso: "clientes_ver",
   vistas: true,
   porDefecto: "nombre",
-  campos: CAMPOS,
+  campos: async () => camposDeClientes(await verTodo()),
   enPantalla: ["id", "nombre", "tipo", "documento", "iva", "email", "telefono", "pedidos", "ultimo"],
   siempre: "c.id::int id",
   consulta: async (ctx, sp) => {

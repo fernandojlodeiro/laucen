@@ -8,6 +8,7 @@ import { notFound } from "next/navigation";
 import { consulta, una } from "@/lib/erp/base";
 import { formatear, hoyAR, tcDelDia, type Moneda } from "@/lib/moneda";
 import { saldos, estadoDeCuenta, type Tercero } from "@/lib/administracion/cc";
+import { verTodo, sqlCcVisible } from "@/lib/ver-todo";
 import { PRIMARIO, SUAVE, VERDE, BORRAR } from "@/app/botones";
 import { Pestanas, BotonConfirmar } from "@/app/radar/Cliente";
 import CampoNumero from "@/app/componentes/CampoNumero";
@@ -41,7 +42,8 @@ const paraImputar = (m: { id: number; descripcion: string; moneda: string; pendi
   ({ id: m.id, texto: m.descripcion, moneda: m.moneda === "USD" ? "USD" : "ARS", pendiente: signo * m.pendiente, cot: m.cot, fecha: m.fecha });
 
 /** Link al documento que originó el renglón (si tiene pantalla). */
-function linkDocumento(tipo: string | null, id: number | null) {
+function linkDocumento(tipo: string | null, id: number | null, pedidoInterno?: number | null) {
+  if (pedidoInterno) return `/ventas/pedidos/${pedidoInterno}`;
   if (!id) return null;
   if (tipo === "factura_compra") return `/compras/facturas/${id}`;
   if (tipo === "comprobante") return `/administracion/facturacion/${id}`;
@@ -57,7 +59,7 @@ export async function VistaCc({ org, tercero, sp, moneda = "ARS" }: { org: strin
   const [n] = await consulta<{ cliente: number; proveedor: number }>(`
     select count(distinct tercero_id) filter (where tercero_tipo = 'cliente')::int cliente,
            count(distinct tercero_id) filter (where tercero_tipo = 'proveedor')::int proveedor
-      from cc_movimiento where organizacion_id = $1`, [org]);
+      from ${sqlCcVisible(await verTodo())} m where organizacion_id = $1`, [org]);
   return (
     <Pantalla titulo="Cuentas corrientes" subtitulo="Lo que nos deben los clientes y lo que les debemos a los proveedores (en pesos)">
       <Pestanas items={PESTANAS.map((x, i) => ({ ...x, href: url(x.href, { rs: rs.multi ? (rs.id ?? "todas") : null }), cuenta: (i === 0 ? n?.cliente : n?.proveedor) ?? 0 }))} />
@@ -157,11 +159,16 @@ async function EstadoDeCuenta({ org, tercero, terceroId, ruta, sp, rs, vista: mo
   const t = await una<{ nombre: string }>(`select nombre from ${tabla} where id = $1 and organizacion_id = $2`, [terceroId, org]);
   if (!t) notFound();
   const esCobro = tercero === "cliente";
+  const ve = await verTodo();
   const [movs, recibos, cuentas, tc] = await Promise.all([
     estadoDeCuenta(org, tercero, terceroId, rs.id),
+    // Sin «Ver todo», de cada recibo se ve lo que no fue a comprobantes internos (si fue entero, no está).
     consulta<{ id: number; numero: number; fecha: string; total_ars: number; total_usd: number; estado: string; notas: string | null }>(`
-      select id::int, numero::int, to_char(fecha, 'YYYY-MM-DD') fecha, total_ars::float, total_usd::float, estado, notas
-        from recibo where organizacion_id = $1 and tercero_tipo = $2 and tercero_id = $3 and ($4::bigint is null or emisor_id = $4) order by fecha desc, numero desc limit 200`, [org, tercero, terceroId, rs.id]),
+      select r.id::int, r.numero::int, to_char(r.fecha, 'YYYY-MM-DD') fecha, coalesce(-m.importe_ars, r.total_ars)::float total_ars,
+             coalesce(-m.importe_usd, r.total_usd)::float total_usd, r.estado, r.notas
+        from recibo r left join ${sqlCcVisible(ve)} m on m.organizacion_id = r.organizacion_id and m.referencia_tipo = 'recibo' and m.referencia_id = r.id and m.tercero_tipo = r.tercero_tipo
+       where r.organizacion_id = $1 and r.tercero_tipo = $2 and r.tercero_id = $3 and ($4::bigint is null or r.emisor_id = $4) and (m.id is not null or r.estado = 'anulado')
+       order by r.fecha desc, r.numero desc limit 200`, [org, tercero, terceroId, rs.id]),
     consulta<{ id: number; nombre: string; moneda: "ARS" | "USD" }>(
       `select id::int, case when $2::boolean then nombre || ' · ' || coalesce((select coalesce(e.nombre, e.razon_social) from emisor e where e.id = cuenta_fondos.emisor_id), '') else nombre end nombre, moneda
          from cuenta_fondos where organizacion_id = $1 and activa and ($3::bigint is null or emisor_id = $3) order by emisor_id, tipo, nombre`, [org, rs.multi, rs.id]),
@@ -229,7 +236,7 @@ async function EstadoDeCuenta({ org, tercero, terceroId, ruta, sp, rs, vista: mo
           <tbody>
             {movs.length === 0 && <tr><td colSpan={7} className={`${TD} text-[#5C6B76]`}>Sin movimientos.</td></tr>}
             {movs.map((m) => {
-              const href = linkDocumento(m.referencia_tipo, m.referencia_id);
+              const href = linkDocumento(m.referencia_tipo, m.referencia_id, m.pedido_interno);
               const mon = m.moneda === "USD" ? "USD" : "ARS";
               return (
                 <tr key={m.id} className={TR}>

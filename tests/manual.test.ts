@@ -22,7 +22,7 @@ test("toda página del sistema está en el manual", async () => {
 test("cada archivo del manual tiene su encabezado y un permiso válido", async () => {
   const paginas = await paginasDelManual();
   assert.ok(paginas.length >= 40);
-  const claves = new Set<string>([...PERMISOS.map((p) => p.key), "fer", "todos"]);
+  const claves = new Set<string>([...PERMISOS.map((p) => p.key), "fer", "todos", "ver_todo"]);
   for (const p of paginas) {
     assert.ok(p.titulo && p.menu && p.resumen, `${p.archivo}: falta titulo, menu o resumen`);
     assert.ok(p.rutas.includes(p.ruta), `${p.archivo}: la ruta principal tiene que estar en rutas`);

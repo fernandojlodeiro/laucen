@@ -20,7 +20,11 @@ import { tienePermiso } from "@/lib/permisos";
 import { PRIMARIO, SUAVE, VERDE } from "@/app/botones";
 import { BotonEnviar } from "@/app/radar/Cliente";
 import { ESTADOS_CBTE, numeroCbte, nombreTipo, type EstadoCbte } from "@/app/administracion/facturacion/comun";
-import { accionFacturar, accionSubirFacturaMlPedido, accionRefacturar, accionLiberarFactura, accionLeyendaFactura, accionFacturaWhatsapp, accionFacturaMail } from "./acciones";
+import { accionFacturar, accionSubirFacturaMlPedido, accionRefacturar, accionLiberarFactura, accionLeyendaFactura, accionFacturaWhatsapp, accionFacturaMail, accionSinFactura } from "./acciones";
+import { Interruptor } from "@/app/radar/Piezas";
+import { puedeVerTodo, sqlComprobanteVisible } from "@/lib/ver-todo";
+import { nombreInterno } from "@/lib/arca/nombre";
+import { MOTIVO_ML } from "@/lib/pedidos/sin-factura";
 import { sqlEstadoFacturaMl } from "@/lib/mercadolibre/facturas";
 import { TextoFacturaMl, BotonFacturaMl, puedeSubir } from "@/app/administracion/facturacion/FacturaMl";
 import Operacion from "./Operacion";
@@ -142,17 +146,21 @@ export default async function DetallePedido({ params, searchParams }: { params: 
   const fechaCorta = (d: Date | null) => d ? d.toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 
   // Facturación: los comprobantes del pedido y si se puede facturar.
-  const comprobantes = await consulta<{ id: number; tipo_cbte: number; punto_venta: number; numero: string | null; estado: EstadoCbte; observaciones: string | null; asociado_id: number | null; wa_estado: string | null; wa_detalle: string | null; wa_enviado_ts: Date | null;
+  const ve = puedeVerTodo(s);
+  const marca = await una<{ sin_factura: boolean; es_ml: boolean }>(
+    "select p.sin_factura, c.tipo = 'mercadolibre' es_ml from pedido p join canal c on c.id = p.canal_id where p.id = $1 and p.organizacion_id = $2", [pid, s.org.id]);
+  const sinFactura = !!marca?.sin_factura;
+  const comprobantes = await consulta<{ id: number; tipo_cbte: number; punto_venta: number; numero: string | null; interno: boolean; pedido_id: number; estado: EstadoCbte; observaciones: string | null; asociado_id: number | null; wa_estado: string | null; wa_detalle: string | null; wa_enviado_ts: Date | null;
     mail_para: string | null; mail_ts: Date | null; mail_salio: boolean | null;
     es_ml: boolean; ml_estado: string | null; ml_subida_ts: Date | null; ml_documento_id: string | null; ml_error: string | null; ml_cola_id: number | null }>(`
-    select cb.id::int, cb.tipo_cbte, cb.punto_venta, cb.numero::text, cb.estado, cb.observaciones, cb.comprobante_asociado_id::int asociado_id, cb.wa_estado, cb.wa_detalle, cb.wa_enviado_ts,
+    select cb.id::int, cb.tipo_cbte, cb.punto_venta, cb.numero::text, cb.interno, cb.pedido_id::int, cb.estado, cb.observaciones, cb.comprobante_asociado_id::int asociado_id, cb.wa_estado, cb.wa_detalle, cb.wa_enviado_ts,
            m.para mail_para, m.creado_ts mail_ts, m.salio mail_salio,
            (ca.tipo = 'mercadolibre' and p.id_externo is not null) es_ml, ${sqlEstadoFacturaMl("cb")} ml_estado, cb.ml_subida_ts, cb.ml_documento_id,
            (select q.ultimo_error from ml_cola q where q.tipo = 'factura' and q.item_id = 'cbte:' || cb.id order by q.id desc limit 1) ml_error,
            (select q.id::int from ml_cola q where q.tipo = 'factura' and q.item_id = 'cbte:' || cb.id order by q.id desc limit 1) ml_cola_id
       from comprobante cb join pedido p on p.id = cb.pedido_id join canal ca on ca.id = p.canal_id
       left join lateral (select e.para, e.creado_ts, e.salio from correo_enviado e where e.comprobante_id = cb.id order by e.id desc limit 1) m on true
-     where cb.pedido_id = $1 and cb.organizacion_id = $2 order by cb.id`, [pid, s.org.id]);
+     where cb.pedido_id = $1 and cb.organizacion_id = $2 and ${sqlComprobanteVisible(ve)} order by cb.id`, [pid, s.org.id]);
   const enMl = (x: (typeof comprobantes)[number]) => ({ estado: x.ml_estado, subida_ts: x.ml_subida_ts, documento_id: x.ml_documento_id, error: x.ml_error, cola_id: x.ml_cola_id });
   const subibles = comprobantes.filter((x) => x.estado === "autorizado" && x.es_ml && puedeSubir(enMl(x)));
   const puedeFacturar = tienePermiso(s.permisos, "facturacion_ver");
@@ -174,7 +182,8 @@ export default async function DetallePedido({ params, searchParams }: { params: 
        and x.ts >= (select creado_ts from pedido where id = $1)
      order by 1`, [pid, s.org.id, c.cliente_id ?? 0]);
   const editandoLeyenda = sp.editar === "leyenda";
-  const ofrecerFacturar = puedeFacturar && !facturado && !["presupuesto", "nuevo", "cancelado"].includes(c.estado);
+  // A quien no tiene «Ver todo», en un pedido sin factura no se le ofrece facturar (que nadie lo facture por error).
+  const ofrecerFacturar = puedeFacturar && (ve || !sinFactura) && !facturado && !["presupuesto", "nuevo", "cancelado"].includes(c.estado);
 
   const v = s.moneda;
   // Lo que la base guarda sólo en pesos (comisión y cargos de ML) se ve, en dólares, al tipo de cambio del día del pedido.
@@ -418,6 +427,12 @@ export default async function DetallePedido({ params, searchParams }: { params: 
           )}
         </div>
       )}
+      {ve && (
+        <div className={`${CAJA} mb-2`}>
+          <Interruptor accion={accionSinFactura} prendido={sinFactura} campos={{ pedido_id: String(pid) }}
+            etiqueta="Sin factura" deshabilitado={!!marca?.es_ml} ayuda={marca?.es_ml ? MOTIVO_ML : undefined} />
+        </div>
+      )}
       <div className={`${CAJA} mb-4 flex flex-wrap items-start justify-between gap-3`}>
         <div className="text-xs grid gap-1">
           {comprobantes.length === 0 && <span className="text-[#5C6B76]">Sin comprobantes.</span>}
@@ -426,8 +441,8 @@ export default async function DetallePedido({ params, searchParams }: { params: 
             return (
               <div key={x.id} className="flex flex-wrap items-center gap-2">
                 {puedeFacturar
-                  ? <Link href={`/administracion/facturacion/${x.id}`} className="text-[#16577F] hover:underline">{nombreTipo(x.tipo_cbte)} <span className="font-mono">{numeroCbte(x.punto_venta, x.numero)}</span></Link>
-                  : <span>{nombreTipo(x.tipo_cbte)} <span className="font-mono">{numeroCbte(x.punto_venta, x.numero)}</span></span>}
+                  ? <Link href={`/administracion/facturacion/${x.id}`} className="text-[#16577F] hover:underline">{x.interno ? nombreInterno(x) : <>{nombreTipo(x.tipo_cbte)} <span className="font-mono">{numeroCbte(x.punto_venta, x.numero)}</span></>}</Link>
+                  : <span>{x.interno ? nombreInterno(x) : <>{nombreTipo(x.tipo_cbte)} <span className="font-mono">{numeroCbte(x.punto_venta, x.numero)}</span></>}</span>}
                 <Estado texto={est.texto} tono={est.tono} />
                 {x.estado === "autorizado" && puedeFacturar && <a href={`/administracion/facturacion/${x.id}/pdf`} target="_blank" rel="noopener" className={SUAVE}>PDF</a>}
                 {x.observaciones && x.estado !== "autorizado" && <span className="text-[11px] text-[#5C6B76]">{x.observaciones}</span>}

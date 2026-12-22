@@ -7,6 +7,7 @@
 //   · ganancia estimada = precio − lo que se lleva Mercado Libre (comisión de su categoría, cargo fijo, envío) − costo.
 // Sólo informa: no compra ni cambia nada.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { unstable_cache } from "next/cache";
 import { consulta, una } from "@/lib/erp/base";
 import { costosMl, ritmo, sinComprasGrandes, type Grillas, type OrigenRitmo, type Renglon } from "@/lib/compras/sugerencia-calculo";
@@ -130,7 +131,8 @@ async function grillas(): Promise<Grillas> {
   return { cargoFijo: cf.length ? [{ desde: 0, valor: cf[0].valor }, ...cf] : [], envio: env };
 }
 
-export async function sugerenciaCompra(org: string, f: FiltroSugerencia): Promise<{ filas: FilaSugerencia[]; tcHoy: number | null }> {
+export async function sugerenciaCompra(org: string, f: FiltroSugerencia, ve?: boolean): Promise<{ filas: FilaSugerencia[]; tcHoy: number | null }> {
+  const visible = sqlVentaVisible(ve ?? (await verTodo()), "e.pedido_id");
   const tcHoy = (await una<{ tc: number | null }>("select tc_del_dia($1, current_date)::float8 tc", [org]))?.tc ?? null;
   // Los kits no se compran (Fer, 2/11: «los proveedores no venden kits, los armamos nosotros»): la venta de un kit cuenta como
   // venta de sus componentes (cantidad × la del componente, también kits dentro de kits) y el kit no aparece. Si el kit tiene un
@@ -143,7 +145,7 @@ export async function sugerenciaCompra(org: string, f: FiltroSugerencia): Promis
              coalesce(e.precio_unit, e.total / nullif(e.cantidad, 0))::float8 precio, e.titulo::text titulo, 0 nivel
         from venta_estadistica e
         left join variacion va on va.id = e.variacion_id left join producto pr on pr.id = va.producto_id left join familia fa on fa.id = pr.familia_id
-       where e.organizacion_id = $1 and e.estado not in ('cancelled', 'cancelado', 'invalid') and e.cantidad > 0
+       where e.organizacion_id = $1 and ${visible} and e.estado not in ('cancelled', 'cancelado', 'invalid') and e.cantidad > 0
          and e.fecha >= ($2::date)::timestamp at time zone 'America/Argentina/Buenos_Aires'
          and e.fecha < ($3::date + 1)::timestamp at time zone 'America/Argentina/Buenos_Aires'
          and coalesce(e.sku, '') <> ''
@@ -395,9 +397,11 @@ export const ULTIMA_VENTA_MESES = [[1, "el último mes"], [3, "los últimos 3 me
 
 /** El cálculo pesado (el ritmo de cada producto) queda guardado 30 minutos por período y días (Fer, 12/10: «está un poco
  *  lento»): filtrar, ordenar y pasar de página usan lo guardado. `calculado` dice cuándo se hizo. */
-export function sugerenciaGuardada(org: string, f: FiltroSugerencia): Promise<{ filas: FilaSugerencia[]; tcHoy: number | null; calculado: string }> {
-  return unstable_cache(async () => ({ ...(await sugerenciaCompra(org, f)), calculado: new Date().toISOString() }),
-    ["sugerencia-compra-22", org, f.desde, f.hasta, String(f.dias), String(f.demora), f.conMercado ? "m" : ""], { revalidate: 1800, tags: [`sugerencia-compra-${org}`] })();
+export async function sugerenciaGuardada(org: string, f: FiltroSugerencia): Promise<{ filas: FilaSugerencia[]; tcHoy: number | null; calculado: string }> {
+  // Quién mira se lee afuera de lo guardado (adentro no hay sesión) y separa las dos copias.
+  const ve = await verTodo();
+  return unstable_cache(async () => ({ ...(await sugerenciaCompra(org, f, ve)), calculado: new Date().toISOString() }),
+    ["sugerencia-compra-22", org, f.desde, f.hasta, String(f.dias), String(f.demora), f.conMercado ? "m" : "", ve ? "" : "sf"], { revalidate: 1800, tags: [`sugerencia-compra-${org}`] })();
 }
 
 export type NodoCategoria = { id: number; nombre: string; padre: number | null; nivel: number; productos: number };

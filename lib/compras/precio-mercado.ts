@@ -8,6 +8,7 @@
 // cuantos productos a la vez y se relanza sola hasta terminar (/api/precios-mercado). Tablas en db/compras.sql.
 // No cambia precios.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { revalidateTag } from "next/cache";
 import { consulta, una, ErrorErp } from "@/lib/erp/base";
 import { ACTOR_ML, correrConEntrada, entradaBusquedaMl } from "@/lib/apify";
@@ -92,12 +93,13 @@ export const TOPE_TODOS_USD = 50;
  *  tienen precio de mercado (ni búsqueda con iguales ni una seguida que compita), de lo que más plata movió (en dólares de
  *  cada día) a lo que menos. */
 export async function productosSinMercado(org: string): Promise<{ id: number; titulo: string; usd: number | null }[]> {
+  const visible = sqlVentaVisible(await verTodo(), "e.pedido_id");
   return consulta(`
     with ventas as (
       select va.producto_id, (e.fecha at time zone 'America/Argentina/Buenos_Aires')::date dia, sum(coalesce(e.total, e.precio_unit * e.cantidad)) ars
         from venta_estadistica e join variacion va on va.id = e.variacion_id
         join producto pr on pr.id = va.producto_id left join familia fa on fa.id = pr.familia_id
-       where e.organizacion_id = $1 and e.estado not in ('cancelled', 'cancelado', 'invalid') and e.cantidad > 0
+       where e.organizacion_id = $1 and ${visible} and e.estado not in ('cancelled', 'cancelado', 'invalid') and e.cantidad > 0
          and e.fecha > now() - interval '6 years' and not es_notebook(pr.titulo) and not coalesce(fa.nombre ~* '^notebook', false)
        group by 1, 2),
     dias as (select dia, tc_del_dia($1, dia) tc from (select distinct dia from ventas) d),

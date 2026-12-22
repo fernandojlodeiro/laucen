@@ -5,6 +5,8 @@
 // buscando en todos sus datos de texto con la regla de todo el panel (lib/busqueda.ts), hasta 20
 // de cada una, todas las consultas a la vez.
 
+import { puedeVerTodo, sqlComprobanteVisible, sqlCcVisible } from "@/lib/ver-todo";
+import { nombreInterno } from "@/lib/arca/nombre";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { consulta } from "@/lib/erp/base";
@@ -145,7 +147,7 @@ type ConvMl = { pack_id: string; canal: string | null; ultimo_ts: Date | null; c
 type Chat = { id: number; nombre: string | null; externo: string | null; canal: string; ultimo_ts: Date | null; texto: string | null };
 type Reclamo = { id: number; fecha: Date | null; tipo: string | null; motivo: string | null; estado: string; cliente: string | null; pedido_id: number | null };
 type Envio = { id: number; pedido_id: number | null; tracking: string | null; transportista: string | null; receptor: string | null; estado: string | null; destino: string | null };
-type Comprobante = { id: number; fecha: Date | null; tipo_cbte: number; punto_venta: number | null; numero: number | null; receptor_nombre: string | null; doc_nro: string | null; estado: string; importe_total: number };
+type Comprobante = { id: number; fecha: Date | null; tipo_cbte: number; punto_venta: number | null; numero: number | null; receptor_nombre: string | null; doc_nro: string | null; estado: string; importe_total: number; interno: boolean; pedido_id: number | null };
 type FacturaCompra = { id: number; fecha: Date | null; comprobante: string; proveedor: string | null; proveedor_id: number; estado: string; total: number; moneda: string };
 type Despacho = { id: number; fecha: Date | null; numero: string | null; proveedor: string | null; estado: string };
 type Recepcion = { id: number; creado_ts: Date; tipo: string | null; documento: string | null; proveedor: string | null; estado: string };
@@ -173,6 +175,7 @@ const pesos = (n: number, moneda = "ARS") => `${moneda === "USD" ? "US$" : "$"} 
 
 export default async function Buscar({ searchParams }: { searchParams: Promise<{ q?: string; inactivos?: string; ci?: string }> }) {
   const s = await entrarErp("panel_ver");
+  const ve = puedeVerTodo(s);
   const sp = await searchParams;
   const q = (sp.q ?? "").trim().slice(0, 200);
   // "Mostrar inactivos" queda como la dejó cada usuario (Fer, 6/10): si el formulario trae la caja
@@ -399,9 +402,9 @@ export default async function Buscar({ searchParams }: { searchParams: Promise<{
         fuentePedido("cb.id", "comprobante cb", "cb.pedido_id", "cb.organizacion_id = $1"),
         fuenteCliente("cb.id", "comprobante cb", "cb.cliente_id", "cb.organizacion_id = $1"),
       ])}
-      select cb.id::int, cb.fecha, cb.tipo_cbte::int, cb.punto_venta::int, cb.numero::int, cb.receptor_nombre, cb.doc_nro, cb.estado, cb.importe_total::float
+      select cb.id::int, cb.fecha, cb.tipo_cbte::int, cb.punto_venta::int, cb.numero::int, cb.receptor_nombre, cb.doc_nro, cb.estado, cb.importe_total::float, cb.interno, cb.pedido_id::int
         from cand cb
-       where ${exacta([...CAMPOS_COMPROBANTE,
+       where ${sqlComprobanteVisible(ve)} and ${exacta([...CAMPOS_COMPROBANTE,
            { de: "select 1 from comprobante_linea bl where bl.comprobante_id = cb.id", campos: ["bl.descripcion"] },
            dePedido("cb.pedido_id"), deCliente("cb.cliente_id")])}
        order by cb.fecha desc nulls last, cb.id desc
@@ -456,7 +459,7 @@ export default async function Buscar({ searchParams }: { searchParams: Promise<{
       ])}
       select m.id::int, m.fecha, m.tercero_tipo, m.tercero_id::int, ${nombreTercero("m")} tercero, m.descripcion, m.importe::float, m.moneda
         from cand m
-       where ${exacta(["m.id::text", "m.descripcion", ...deTercero("m")])}
+       where ${ve ? "true" : "not m.interno"} and ${exacta(["m.id::text", "m.descripcion", ...deTercero("m")])}
        order by m.fecha desc nulls last, m.id desc
        limit ${TOPE}`),
     // Recibos (cobros) y órdenes de pago: número, notas, retenciones y a quién.
@@ -465,9 +468,10 @@ export default async function Buscar({ searchParams }: { searchParams: Promise<{
         { id: "r.id", de: "recibo r", donde: "r.organizacion_id = $1", campos: ["r.numero::text", "r.notas", hojasTexto("r.retenciones")] },
         ...fuentesTercero("r.id", "recibo r", "r", "r.organizacion_id = $1"),
       ])}
-      select r.id::int, r.fecha, r.tipo, r.numero::int, r.tercero_tipo, r.tercero_id::int, ${nombreTercero("r")} tercero, r.total::float, r.moneda, r.estado
+      select r.id::int, r.fecha, r.tipo, r.numero::int, r.tercero_tipo, r.tercero_id::int, ${nombreTercero("r")} tercero,
+             ${ve ? "r.total" : `(select coalesce(sum(abs(v.importe)), 0) from ${sqlCcVisible(false)} v where v.referencia_tipo = 'recibo' and v.referencia_id = r.id and v.tercero_tipo = r.tercero_tipo)`}::float total, r.moneda, r.estado
         from cand r
-       where ${exacta(["r.numero::text", "r.notas", hojasJson("r.retenciones"), ...deTercero("r")])}
+       where ${ve ? "true" : `(r.estado = 'anulado' or exists (select 1 from ${sqlCcVisible(false)} v where v.referencia_tipo = 'recibo' and v.referencia_id = r.id))`} and ${exacta(["r.numero::text", "r.notas", hojasJson("r.retenciones"), ...deTercero("r")])}
        order by r.fecha desc nulls last, r.id desc
        limit ${TOPE}`),
     // Tesorería: movimientos de fondos (concepto) y la línea del extracto bancario con que se concilió.
@@ -614,7 +618,7 @@ export default async function Buscar({ searchParams }: { searchParams: Promise<{
 
       <Seccion titulo="Facturas emitidas" filas={comprobantes} clave={(r) => r.id} columnas={[
         { t: "Fecha", n: true, c: (r) => fecha(r.fecha) },
-        { t: "Comprobante", c: (r) => <Link href={`/administracion/facturacion/${r.id}`} className={`font-semibold whitespace-nowrap ${ENLACE}`}>{TIPOS_CBTE[r.tipo_cbte]?.nombre ?? "Comprobante"} {nroCbte(r.punto_venta, r.numero)}</Link> },
+        { t: "Comprobante", c: (r) => <Link href={`/administracion/facturacion/${r.id}`} className={`font-semibold whitespace-nowrap ${ENLACE}`}>{r.interno ? nombreInterno(r) : <>{TIPOS_CBTE[r.tipo_cbte]?.nombre ?? "Comprobante"} {nroCbte(r.punto_venta, r.numero)}</>}</Link> },
         { t: "Receptor", c: (r) => r.receptor_nombre ?? "—" },
         { t: "Documento", c: (r) => <span className="whitespace-nowrap">{r.doc_nro ? (r.doc_nro.length === 11 ? cuitLegible(r.doc_nro) : r.doc_nro) : "—"}</span> },
         { t: "Estado", c: (r) => legible(r.estado) },

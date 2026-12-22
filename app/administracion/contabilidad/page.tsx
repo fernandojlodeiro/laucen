@@ -3,6 +3,7 @@
 // solos (lib/administracion/contabilidad.ts); acá se miran y se ajustan.
 // Todo en pesos: la contabilidad no usa la moneda de vista del usuario.
 
+import { puedeVerTodo } from "@/lib/ver-todo";
 import Link from "next/link";
 import { consulta } from "@/lib/erp/base";
 import { formatear, hoyAR, type Moneda } from "@/lib/moneda";
@@ -68,7 +69,7 @@ export default async function Contabilidad({ searchParams }: { searchParams: Pro
   const rsParam = rs.multi ? (rs.id ?? "todas") : null;
   const aqui = url(BASE, { p, desde: sp.desde, hasta: sp.hasta, cuenta: sp.cuenta, rs: rsParam });
   const [cuentas] = await consulta<{ asientos: number; manuales: number; plan: number }>(`
-    select (select count(*) from asiento where organizacion_id = $1 and fecha between $2 and $3 and estado = 'vigente' and ($4::bigint is null or emisor_id = $4))::int asientos,
+    select (select count(*) from asiento where organizacion_id = $1 and fecha between $2 and $3 and estado = 'vigente' and ($4::bigint is null or emisor_id = $4)${puedeVerTodo(s) ? "" : " and not interno"})::int asientos,
            (select count(*) from asiento where organizacion_id = $1 and fecha between $2 and $3 and estado = 'vigente' and origen = 'manual' and ($4::bigint is null or emisor_id = $4))::int manuales,
            (select count(*) from plan_cuenta where organizacion_id = $1)::int plan`, [org, desde, hasta, rs.id]);
 

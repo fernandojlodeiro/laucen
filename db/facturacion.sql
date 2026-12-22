@@ -172,7 +172,40 @@ create table if not exists comprobante (
 -- Razón social que emitió el comprobante (la numeración es de cada una).
 select emisor_columna('comprobante');
 drop index if exists comprobante_numero;
-create unique index if not exists comprobante_numero_emisor on comprobante (emisor_id, ambiente, punto_venta, tipo_cbte, numero) where numero is not null;
+-- Comprobantes internos («Pedido FC / NC», orden #1235): iguales a una factura o nota de crédito en todo menos en lo
+-- fiscal. Nunca van a ARCA ni a ningún lado fiscal. Numeran por pedido (1, 2, …), con ambiente 'interno'.
+alter table comprobante add column if not exists interno boolean not null default false;
+drop index if exists comprobante_numero_emisor;
+create unique index if not exists comprobante_numero_fiscal on comprobante (emisor_id, ambiente, punto_venta, tipo_cbte, numero) where numero is not null and not interno;
+create unique index if not exists comprobante_numero_interno on comprobante (pedido_id, tipo_cbte, numero) where numero is not null and interno;
+-- El candado en la base: un interno no puede tener nada de ARCA ni de Mercado Libre.
+alter table comprobante drop constraint if exists comprobante_interno_sin_arca;
+alter table comprobante add constraint comprobante_interno_sin_arca
+  check (not interno or (cae is null and pedido_a_arca is null and ambiente = 'interno'));
+
+-- «Sin factura» en el pedido y «No facturarle» en el cliente.
+alter table pedido add column if not exists sin_factura boolean not null default false;
+alter table cliente add column if not exists no_facturar boolean not null default false;
+-- El pedido nuevo de un cliente con «No facturarle» nace «Sin factura». En Mercado Libre nunca (exige la factura real).
+create or replace function pedido_sin_factura() returns trigger language plpgsql as $$
+begin
+  if exists (select 1 from canal c where c.id = new.canal_id and c.tipo = 'mercadolibre') then
+    new.sin_factura := false;
+  elsif tg_op = 'INSERT' then
+    if new.cliente_id is not null and exists (select 1 from cliente c where c.id = new.cliente_id and c.no_facturar) then
+      new.sin_factura := true;
+    end if;
+  elsif new.cliente_id is distinct from old.cliente_id and not exists (select 1 from comprobante cb where cb.pedido_id = new.id) then
+    -- Cambió el cliente y todavía no hay comprobantes: el pedido toma la marca del nuevo.
+    if exists (select 1 from cliente c where c.id = new.cliente_id and c.no_facturar) then new.sin_factura := true;
+    elsif exists (select 1 from cliente c where c.id = old.cliente_id and c.no_facturar) then new.sin_factura := false;
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists pedido_sin_factura on pedido;
+create trigger pedido_sin_factura before insert or update of cliente_id, canal_id, sin_factura on pedido
+  for each row execute function pedido_sin_factura();
 create index if not exists comprobante_pedido on comprobante (pedido_id);
 create index if not exists comprobante_estado on comprobante (organizacion_id, estado, creado_ts desc);
 -- La factura subida a la venta de Mercado Libre (lib/mercadolibre/facturas.ts):

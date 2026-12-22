@@ -2,6 +2,8 @@
 // (lib/listas/tipos.ts): catálogo de campos y la consulta con los filtros de
 // la pantalla (la comparten la pantalla y su Excel).
 
+import { verTodo } from "@/lib/ver-todo";
+import { nombreInterno, esNotaCredito } from "@/lib/arca/nombre";
 import Link from "next/link";
 import { Estado } from "@/app/componentes/erp";
 import { parametroBusqueda, sqlBusqueda } from "@/lib/busqueda";
@@ -20,7 +22,7 @@ const esFecha = (x?: string) => !!x && /^\d{4}-\d{2}-\d{2}$/.test(x);
 export function filtrosFacturacion(sp: SP) {
   return {
     estado: sp.estado && Object.hasOwn(ESTADOS_CBTE, sp.estado) ? sp.estado : "",
-    tipo: sp.tipo && TIPOS_CBTE[Number(sp.tipo)] ? sp.tipo : "",
+    tipo: sp.tipo && (TIPOS_CBTE[Number(sp.tipo)] || sp.tipo === "sin") ? sp.tipo : "",
     desde: esFecha(sp.desde) ? sp.desde! : "",
     hasta: esFecha(sp.hasta) ? sp.hasta! : "",
     q: sp.q?.trim() ?? "",
@@ -32,16 +34,20 @@ const RECEPTOR = "coalesce(c.receptor_nombre, cl.nombre)";
 const firmadoUsd = (col: string) => `(case when c.tipo_cbte in (3, 8, 13) then -c.${col} else c.${col} end / nullif(c.tc_dia, 0))::float`;
 const firmado = (col: string) => `(case when c.tipo_cbte in (3, 8, 13) then -c.${col} else c.${col} end)::float`;
 
+const tipoDe = (f: Fila) => (f.interno ? `Pedido ${esNotaCredito(f.tipo) ? "NC" : "FC"}` : nombreTipo(f.tipo));
+const numeroDe = (f: Fila) => (f.interno ? nombreInterno({ tipo_cbte: f.tipo, numero: f.numero, pedido_id: f.pedido }) : numeroCbte(f.punto_venta, f.numero));
+
 const CAMPOS: Campo[] = [
   { ...campoFecha("fecha", "Fecha", "c.fecha", { dia: true }), celda: (f) => <Link href={`/administracion/facturacion/${f.id}`} className="hover:underline">{f.fecha?.split("-").reverse().join("/")}</Link> },
   {
-    clave: "tipo", titulo: "Tipo", sql: "c.tipo_cbte", valor: (f) => nombreTipo(f.tipo), usa: ["ambiente"],
-    celda: (f) => <span className="whitespace-nowrap">{nombreTipo(f.tipo)}{f.ambiente === "homologacion" && <span className="text-[10px] text-[#5C6B76]"> (prueba)</span>}</span>,
+    clave: "tipo", titulo: "Tipo", sql: "c.tipo_cbte", valor: (f) => tipoDe(f), usa: ["ambiente", "interno"],
+    celda: (f) => <span className="whitespace-nowrap">{tipoDe(f)}{f.ambiente === "homologacion" && <span className="text-[10px] text-[#5C6B76]"> (prueba)</span>}</span>,
   },
   {
-    clave: "numero", titulo: "Número", sql: "c.numero::text", orden: "c.numero", usa: ["punto_venta"], valor: (f) => numeroCbte(f.punto_venta, f.numero), desc: true,
-    celda: (f) => <Link href={`/administracion/facturacion/${f.id}`} className="font-mono font-semibold text-[#16577F] hover:underline">{numeroCbte(f.punto_venta, f.numero)}</Link>,
+    clave: "numero", titulo: "Número", sql: "c.numero::text", orden: "c.numero", usa: ["punto_venta", "interno", "tipo", "pedido"], valor: (f) => numeroDe(f), desc: true,
+    celda: (f) => <Link href={`/administracion/facturacion/${f.id}`} className="font-mono font-semibold text-[#16577F] hover:underline">{numeroDe(f)}</Link>,
   },
+  { clave: "interno", titulo: "Sin factura", sql: "c.interno", formato: "sino" },
   { clave: "punto_venta", titulo: "Punto de venta", sql: "c.punto_venta", formato: "entero" },
   {
     clave: "receptor", titulo: "Receptor", sql: RECEPTOR, ancho: 30,
@@ -98,7 +104,7 @@ export const LISTA_FACTURACION: Lista = {
   permiso: "facturacion_ver",
   vistas: true,
   porDefecto: "fecha",
-  campos: CAMPOS,
+  campos: async () => ((await verTodo()) ? CAMPOS : CAMPOS.filter((c) => c.clave !== "interno")),
   enPantalla: ["fecha", "tipo", "numero", "receptor", "documento", "total", "estado", "cae", "pedido", "ml"],
   siempre: "c.id::int id, c.cliente_id::int cliente_id, c.estado _estado, p.canal_id::int canal_id",
   consulta: async (ctx, sp) => {
@@ -108,7 +114,10 @@ export const LISTA_FACTURACION: Lista = {
     const sumar = (sql: string, v: unknown) => { vals.push(v); cond.push(sql.replace("?", `$${vals.length}`)); };
     if (Number(sp.rs)) sumar("c.emisor_id = ?", Number(sp.rs));
     if (f.estado) sumar("c.estado = ?", f.estado);
-    if (f.tipo) sumar("c.tipo_cbte = ?", Number(f.tipo));
+    const ve = await verTodo();
+    if (!ve) cond.push("not c.interno");
+    if (f.tipo === "sin") cond.push("c.interno");
+    else if (f.tipo) sumar("c.tipo_cbte = ? and not c.interno", Number(f.tipo));
     if (f.desde) sumar("c.fecha >= ?::date", f.desde);
     if (f.hasta) sumar("c.fecha <= ?::date", f.hasta);
     if (f.q) {

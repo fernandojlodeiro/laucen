@@ -18,6 +18,7 @@
 //     el origen de esa visita (whatsapp_clic): si venía de un anuncio de Google, cuenta en Google.
 // Los montos en pesos de cada momento; un gasto en dólares se pasa a pesos con el dólar de ese día.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { consulta } from "@/lib/erp/base";
 
 export type FilaEmbudo = {
@@ -38,6 +39,7 @@ const GASTO_ARS = "case when d.moneda = 'ARS' then d.gasto else d.gasto * coales
 
 export async function embudo(org: string, desde: string, hasta: string): Promise<{ filas: FilaEmbudo[]; anuncios: AnuncioEmbudo[] }> {
   const v = [org, desde, hasta];
+  const visible = sqlVentaVisible(await verTodo(), "p.id");
   const [ml, meta, chats, pedidos, web, anuncios] = await Promise.all([
     consulta<{ canal_id: number; nombre: string; gasto: number; vieron: number; clics: number; ventas: number; vendido: number }>(`
       select c.canal_id::int, ca.nombre, sum(d.costo)::float8 gasto, sum(d.impresiones)::float8 vieron, sum(d.clics)::float8 clics,
@@ -56,10 +58,10 @@ export async function embudo(org: string, desde: string, hasta: string): Promise
     consulta<{ plataforma: string; ventas: number; vendido: number }>(`
       select coalesce(p.atribucion ->> 'plataforma', 'otro') plataforma, count(*)::int ventas, coalesce(sum(p.total_ars), 0)::float8 vendido from pedido p
        where p.organizacion_id = $1 and (p.atribucion ->> 'plataforma' is not null or p.atribucion ->> 'tipo' = 'campana')
-         and ${SIN_CANCELAR} and ${EN_PERIODO("p.fecha")} group by 1`, v),
+         and ${SIN_CANCELAR} and ${visible} and ${EN_PERIODO("p.fecha")} group by 1`, v),
     consulta<{ ventas: number; vendido: number }>(`
       select count(*)::int ventas, coalesce(sum(p.total_ars), 0)::float8 vendido from pedido p join canal ca on ca.id = p.canal_id
-       where p.organizacion_id = $1 and ca.tipo in ('web_minorista', 'web_mayorista') and p.atribucion ->> 'plataforma' is null and coalesce(p.atribucion ->> 'tipo', '') <> 'campana' and ${SIN_CANCELAR} and ${EN_PERIODO("p.fecha")}`, v),
+       where p.organizacion_id = $1 and ca.tipo in ('web_minorista', 'web_mayorista') and p.atribucion ->> 'plataforma' is null and coalesce(p.atribucion ->> 'tipo', '') <> 'campana' and ${SIN_CANCELAR} and ${visible} and ${EN_PERIODO("p.fecha")}`, v),
     consulta<AnuncioEmbudo>(`
       with g as (
         select d.plataforma, d.anuncio_id, max(d.anuncio) anuncio, max(d.campana) campana, sum(${GASTO_ARS})::float8 gasto,
@@ -72,7 +74,7 @@ export async function embudo(org: string, desde: string, hasta: string): Promise
       p as (select p.atribucion ->> 'plataforma' plataforma, p.atribucion ->> 'anuncio_id' anuncio_id, count(*)::int n, coalesce(sum(p.total_ars), 0)::float8 monto
               from pedido p
              where p.organizacion_id = $1 and p.atribucion ->> 'plataforma' in ('meta', 'google') and p.atribucion ->> 'anuncio_id' is not null
-               and ${SIN_CANCELAR} and ${EN_PERIODO("p.fecha")} group by 1, 2)
+               and ${SIN_CANCELAR} and ${visible} and ${EN_PERIODO("p.fecha")} group by 1, 2)
       select coalesce(g.plataforma, c.plataforma, p.plataforma) plataforma, coalesce(g.anuncio_id, c.anuncio_id, p.anuncio_id) "anuncioId",
              g.anuncio, g.campana, coalesce(g.gasto, 0) gasto, g.vieron, g.clics,
              coalesce(c.n, 0) escribieron, coalesce(p.n, 0) ventas, coalesce(p.monto, 0) vendido

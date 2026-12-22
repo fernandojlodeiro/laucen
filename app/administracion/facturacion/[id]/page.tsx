@@ -2,6 +2,8 @@
 // contestó ARCA y el XML de ida y vuelta. Desde acá se anula una factura con
 // nota de crédito o se reintenta un rechazado.
 
+import { puedeVerTodo } from "@/lib/ver-todo";
+import { nombreInterno } from "@/lib/arca/nombre";
 import { cuitLegible } from "@/lib/cuit";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -29,9 +31,9 @@ type Cbte = {
   fecha: Date; doc_tipo: number; doc_nro: string; receptor_nombre: string | null; receptor_condicion_iva: number | null; receptor_domicilio: string | null;
   importe_total: number; importe_neto: number; importe_iva: number; tc_dia: number | null; iva_detalle: { pct: number; base: number; importe: number }[];
   asociado_id: number | null; asociado_externo: { tipo: number; punto_venta: number; numero: number; fecha: string } | null; emisor_id: number | null; estado: EstadoCbte; cae: string | null; cae_vto: Date | null; observaciones: string | null; leyenda: string | null; intentos: number;
-  pedido_a_arca: { xml?: string } | null; respuesta_arca: { xml?: string } | null; creado_ts: Date; autorizado_ts: Date | null;
+  interno: boolean; pedido_a_arca: { xml?: string } | null; respuesta_arca: { xml?: string } | null; creado_ts: Date; autorizado_ts: Date | null;
 };
-type Relacionado = { id: number; tipo_cbte: number; punto_venta: number; numero: string | null; estado: EstadoCbte };
+type Relacionado = { id: number; tipo_cbte: number; punto_venta: number; numero: string | null; estado: EstadoCbte; interno: boolean; pedido_id: number | null };
 
 /** El XML sin el token y la firma del login de ARCA (siguen sirviendo unas horas). */
 const sinCredenciales = (xml: string) =>
@@ -49,16 +51,17 @@ export default async function DetalleComprobante({ params, searchParams }: { par
     select id::int, pedido_id::int, cliente_id::int, ambiente, tipo_cbte, punto_venta, numero::text, fecha, doc_tipo, doc_nro, receptor_nombre,
            receptor_condicion_iva, receptor_domicilio, tc_dia::float tc_dia, importe_total::float importe_total, importe_neto::float importe_neto,
            importe_iva::float importe_iva, iva_detalle, comprobante_asociado_id::int asociado_id, asociado_externo, emisor_id::int, estado, cae, cae_vto, observaciones, leyenda, intentos,
-           pedido_a_arca, respuesta_arca, creado_ts, autorizado_ts
+           pedido_a_arca, respuesta_arca, creado_ts, autorizado_ts, interno
       from comprobante where id = $1 and organizacion_id = $2`, [cid, s.org.id]);
-  if (!c) notFound();
+  // Un comprobante interno no existe para quien no tiene «Ver todo».
+  if (!c || (c.interno && !puedeVerTodo(s))) notFound();
   const [lineas, notas, asociado, enMl] = await Promise.all([
     consulta<{ id: number; descripcion: string; cantidad: number; precio_unit: number; iva_pct: number; neto: number; iva: number; total: number; bonif_pct: number }>(`
       select id::int, descripcion, cantidad::float, precio_unit::float, iva_pct::float, neto::float, iva::float, total::float, bonif_pct::float
         from comprobante_linea where comprobante_id = $1 and organizacion_id = $2 order by orden, id`, [cid, s.org.id]),
-    consulta<Relacionado>(`select id::int, tipo_cbte, punto_venta, numero::text, estado from comprobante
+    consulta<Relacionado>(`select id::int, tipo_cbte, punto_venta, numero::text, estado, interno, pedido_id::int from comprobante
                             where comprobante_asociado_id = $1 and organizacion_id = $2 order by id`, [cid, s.org.id]),
-    c.asociado_id ? una<Relacionado>("select id::int, tipo_cbte, punto_venta, numero::text, estado from comprobante where id = $1 and organizacion_id = $2",
+    c.asociado_id ? una<Relacionado>("select id::int, tipo_cbte, punto_venta, numero::text, estado, interno, pedido_id::int from comprobante where id = $1 and organizacion_id = $2",
       [c.asociado_id, s.org.id]) : null,
     estadoFacturaMl(s.org.id, cid),
   ]);
@@ -75,14 +78,14 @@ export default async function DetalleComprobante({ params, searchParams }: { par
   );
   const Rel = ({ r }: { r: Relacionado }) => (
     <Link href={`/administracion/facturacion/${r.id}`} className="text-[#16577F] hover:underline">
-      {nombreTipo(r.tipo_cbte)} {numeroCbte(r.punto_venta, r.numero)}
+      {r.interno ? nombreInterno(r) : <>{nombreTipo(r.tipo_cbte)} {numeroCbte(r.punto_venta, r.numero)}</>}
     </Link>
   );
 
   return (
     <Pantalla ancho="max-w-5xl"
-      titulo={<>{nombreTipo(c.tipo_cbte)} <span className="font-mono">{numeroCbte(c.punto_venta, c.numero)}</span></>}
-      camino={[{ texto: `${nombreTipo(c.tipo_cbte)} ${numeroCbte(c.punto_venta, c.numero)}` }]}
+      titulo={c.interno ? nombreInterno(c) : <>{nombreTipo(c.tipo_cbte)} <span className="font-mono">{numeroCbte(c.punto_venta, c.numero)}</span></>}
+      camino={[{ texto: c.interno ? nombreInterno(c) : `${nombreTipo(c.tipo_cbte)} ${numeroCbte(c.punto_venta, c.numero)}` }]}
       subtitulo={<>{fecha(c.fecha)}
         {c.ambiente === "homologacion" && " · homologación (prueba, sin validez fiscal)"}</>}
       acciones={<>
@@ -103,7 +106,7 @@ export default async function DetalleComprobante({ params, searchParams }: { par
 
       <div className={`${CAJA} grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4`}>
         <Dato t="Estado"><Estado texto={est.texto} tono={est.tono} />{c.intentos > 1 && <span className="text-[#5C6B76]"> · {c.intentos} intentos</span>}</Dato>
-        <Dato t="CAE"><span className="font-mono">{c.cae ?? "—"}</span>{c.cae_vto && <div className="text-[#5C6B76]">vence {fecha(c.cae_vto)}</div>}</Dato>
+        {!c.interno && <Dato t="CAE"><span className="font-mono">{c.cae ?? "—"}</span>{c.cae_vto && <div className="text-[#5C6B76]">vence {fecha(c.cae_vto)}</div>}</Dato>}
         <Dato t="Total"><span className="font-bold tabular-nums">{plata(c.importe_total)}</span></Dato>
         <Dato t="Pedido">{c.pedido_id ? <Link href={`/ventas/pedidos/${c.pedido_id}`} className="text-[#16577F] hover:underline">{c.pedido_id}</Link> : "—"}</Dato>
         <Dato t="Receptor">
@@ -168,7 +171,7 @@ export default async function DetalleComprobante({ params, searchParams }: { par
             <table className={TABLA}>
               <thead className={THEAD}><tr><th className={TH}>Alícuota</th><th className={THN}>Neto gravado</th><th className={THN}>IVA</th></tr></thead>
               <tbody>
-                {!discrimina && <tr><td colSpan={3} className={`${TD} text-[#5C6B76]`}>Comprobante C: no discrimina IVA.</td></tr>}
+                {!discrimina && <tr><td colSpan={3} className={`${TD} text-[#5C6B76]`}>{c.interno ? "Documento no válido como factura." : "Comprobante C: no discrimina IVA."}</td></tr>}
                 {c.iva_detalle.map((a, i) => (
                   <tr key={i} className={TR}>
                     <td className={TD}>{pct(a.pct)}</td>

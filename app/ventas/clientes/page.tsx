@@ -1,6 +1,7 @@
 // Clientes: listado con buscador y filtro por tipo. Los clientes los crean
 // los pedidos; el alta manual pide los mismos datos que la ficha (CamposCliente).
 
+import { puedeVerTodo } from "@/lib/ver-todo";
 import { PRIMARIO } from "@/app/botones";
 import BuscadorVivo, { FiltroVivo } from "@/app/componentes/BuscadorVivo";
 import AltaNueva, { BotonNuevo } from "@/app/componentes/AltaNueva";
@@ -29,7 +30,7 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
       <Avisos sp={sp} />
       <AltaNueva texto="Nuevo cliente" sinBoton>
         <form action={accionCrearCliente} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
-          <CamposCliente listas={listas} puedeCc={tienePermiso(s.permisos, "cc_asignar")} />
+          <CamposCliente listas={listas} puedeCc={tienePermiso(s.permisos, "cc_asignar")} verTodo={puedeVerTodo(s)} />
           <div className="sm:col-span-3 flex justify-end"><button className={PRIMARIO}>Crear</button></div>
         </form>
       </AltaNueva>

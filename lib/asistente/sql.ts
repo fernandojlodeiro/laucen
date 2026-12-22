@@ -21,6 +21,7 @@
 // Y las consultas libres de sólo lectura (más abajo), para el
 // superadministrador y para quien tenga «Consultas libres al asistente».
 
+import { verTodo } from "@/lib/ver-todo";
 import type { PoolClient } from "pg";
 import { pool } from "@/db";
 import { ErrorErp } from "@/lib/erp/base";
@@ -99,8 +100,10 @@ async function comoUsuario<T>(authId: string, soloLectura: boolean, confirmar: b
 }
 
 const valor = (v: unknown) => (v instanceof Date ? v.toISOString() : typeof v === "object" && v !== null ? JSON.stringify(v) : v);
-const filasLimpias = (filas: Record<string, unknown>[], n: number) =>
-  filas.slice(0, n).map((f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, valor(v)])));
+const filasLimpias = (filas: Record<string, unknown>[], n: number, sin: string[] = []) =>
+  filas.slice(0, n).map((f) => Object.fromEntries(Object.entries(f).filter(([k]) => !sin.includes(k)).map(([k, v]) => [k, valor(v)])));
+/** Las columnas que no existen para quien no tiene «Ver todo» (las filas ya las esconden las políticas de la base). */
+const COLUMNAS_VER_TODO = ["sin_factura", "no_facturar", "ver_todo", "interno"];
 
 // ── Consultas libres (sólo lectura) ──────────────────────────────────
 // Las hace el superadministrador o quien tenga «Consultas libres al
@@ -196,9 +199,11 @@ export function revisarConsultaCon(sqlCrudo: string, permisos: Permisos, superad
 /** Consulta de sólo lectura (SELECT o WITH … SELECT), hasta `tope` filas, como el usuario. */
 export async function consultarSql(sqlCrudo: string, authId: string, permisos: Permisos, superadmin: boolean, tope = TOPE_FILAS_CONSULTA, segundos = 15) {
   const sql = await revisarConsulta(sqlCrudo, permisos, superadmin);
+  const sin = (await verTodo()) ? [] : COLUMNAS_VER_TODO;
+  if (sin.some((k) => new RegExp(`\\b${k}\\b`, "i").test(sql))) throw new ErrorErp("Esa columna no existe.");
   return comoUsuario(authId, true, false, async (c) => {
     const r = await c.query(`select * from (${sql}) q limit ${Math.trunc(tope) + 1}`);
-    return { sql, columnas: r.fields.map((f) => f.name), filas: filasLimpias(r.rows, tope), mas: r.rows.length > tope };
+    return { sql, columnas: r.fields.map((f) => f.name).filter((n) => !sin.includes(n)), filas: filasLimpias(r.rows, tope, sin), mas: r.rows.length > tope };
   }, segundos);
 }
 

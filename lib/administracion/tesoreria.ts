@@ -9,6 +9,7 @@
 import type { PoolClient } from "pg";
 import { consulta, una, enTransaccion, ErrorErp } from "@/lib/erp/base";
 import { movimientoCc, imputarAutomatico, type Tercero } from "@/lib/administracion/cc";
+import { verTodo } from "@/lib/ver-todo";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
@@ -83,6 +84,7 @@ export async function emitirRecibo(org: string, d: { tipo: "cobro" | "pago"; ter
   const ret = (d.retenciones ?? []).filter((r) => r.importe > 0 && r.concepto.trim());
   if (!medios.length) throw new ErrorErp("Cargá al menos un medio con importe.");
   const tercero: Tercero = d.tipo === "cobro" ? "cliente" : "proveedor";
+  const ve = await verTodo();
   return enTransaccion(async (c) => {
     const tabla = tercero === "cliente" ? "cliente" : "proveedor";
     const t = (await c.query<{ nombre: string }>(`select nombre from ${tabla} where id = $1 and organizacion_id = $2`, [d.terceroId, org])).rows[0];
@@ -118,7 +120,7 @@ export async function emitirRecibo(org: string, d: { tipo: "cobro" | "pago"; ter
     }
     await movimientoCc(c, org, { tercero, terceroId: d.terceroId, fecha: d.fecha, tipo: d.tipo, importe: -totalArs, importeArs: -totalArs,
       importeUsd: -totalUsd, descripcion: nombre, referenciaTipo: "recibo", referenciaId: id, emisorId });
-    await imputarAutomatico(c, org, tercero, d.terceroId);
+    await imputarAutomatico(c, org, tercero, d.terceroId, !ve);
     return { id, numero, totalArs };
   });
 }

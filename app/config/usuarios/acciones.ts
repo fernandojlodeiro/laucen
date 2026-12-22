@@ -5,6 +5,7 @@
 // por el candado anti-encierro (lib/roles.ts, `habraAlgunAdmin`): nunca queda
 // la organización sin nadie activo que pueda gestionar el equipo.
 
+import { puedeVerTodo } from "@/lib/ver-todo";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { entrarErp } from "@/app/componentes/erp";
@@ -144,6 +145,19 @@ export async function accionCancelarInvitacion(fd: FormData) {
     await consulta("delete from membresias where id = $2 and organizacion_id = $1 and estado = 'INVITADO'", [s.org.id, m.id]);
     revalidatePath(VOLVER);
     return "Invitación borrada.";
+  });
+}
+
+/** «Ver todo» (orden #1235): es de la persona, no del rol. Sólo lo prende o apaga quien lo tiene. */
+export async function accionVerTodo(fd: FormData) {
+  const s = await entrarEditando();
+  await intentar(VOLVER, async () => {
+    if (!puedeVerTodo(s)) throw new ErrorErp("No podés cambiar eso.");
+    const m = await membresiaDeLaOrg(s.org.id, idTexto(fd));
+    protegerSuperadmin(s, m);
+    await consulta("update membresias set ver_todo = $3 where id = $2 and organizacion_id = $1", [s.org.id, m.id, texto(fd, "valor") === "1"]);
+    revalidatePath(VOLVER);
+    return "Listo.";
   });
 }
 

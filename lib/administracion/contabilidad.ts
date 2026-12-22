@@ -29,6 +29,8 @@
 // rol: los asientos las encuentran por esos vínculos, y si faltan usan las
 // generales (Ventas, Cobros de canales a liquidar).
 
+import { verTodo } from "@/lib/ver-todo";
+import { nombreInterno } from "@/lib/arca/nombre";
 import type { PoolClient } from "pg";
 import { asegurarCuentasIibb, rolIibb } from "@/lib/impuestos/cuentas";
 import { nombreJurisdiccion, provinciasDePercepcion, SEDE_POR_DEFECTO } from "@/lib/impuestos/jurisdicciones";
@@ -228,7 +230,9 @@ async function cuentasPorRol(c: PoolClient, org: string): Promise<Record<string,
 export async function grabarAsiento(c: PoolClient, org: string, a: { fecha: string; concepto: string; origen: string; referenciaId: number | null;
   lineas: Linea[]; usuarioId?: string | null;
   /** La razón social a la que pertenece el asiento (la del documento que lo origina); sin ella, la principal. */
-  emisorId?: number | null }): Promise<number> {
+  emisorId?: number | null;
+  /** De un comprobante interno o de su cobro: sólo lo ve quien tiene «Ver todo». */
+  interno?: boolean }): Promise<number> {
   const junt = new Map<string, Linea>();
   for (const l of a.lineas) {
     const d = r2(l.debe ?? 0), h = r2(l.haber ?? 0);
@@ -254,9 +258,9 @@ export async function grabarAsiento(c: PoolClient, org: string, a: { fecha: stri
     if (ya.rowCount) return 0;
   }
   const numero = Number((await c.query<{ n: string }>("select coalesce(max(numero), 0) + 1 n from asiento where organizacion_id = $1", [org])).rows[0].n);
-  const id = Number((await c.query<{ id: string }>(`insert into asiento (organizacion_id, numero, fecha, concepto, origen, referencia_id, usuario_id, emisor_id)
-                                                     values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
-    [org, numero, a.fecha, a.concepto.slice(0, 300), a.origen, a.referenciaId, a.usuarioId ?? null, a.emisorId ?? null])).rows[0].id);
+  const id = Number((await c.query<{ id: string }>(`insert into asiento (organizacion_id, numero, fecha, concepto, origen, referencia_id, usuario_id, emisor_id, interno)
+                                                     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [org, numero, a.fecha, a.concepto.slice(0, 300), a.origen, a.referenciaId, a.usuarioId ?? null, a.emisorId ?? null, !!a.interno])).rows[0].id);
   let orden = 0;
   for (const l of ls.sort((x, y) => (y.debe ?? 0) - (x.debe ?? 0))) {
     await c.query("insert into asiento_linea (organizacion_id, asiento_id, cuenta_id, debe, haber, detalle, orden) values ($1, $2, $3, $4, $5, $6, $7)",
@@ -322,9 +326,9 @@ export async function contabilizarPendientes(org: string, hasta = Date.now() + 6
   // Ventas y notas de crédito (comprobantes de ARCA autorizados).
   // La cuenta de ventas del canal del pedido, si tiene una propia y activa.
   const cbtes = await consulta<{ id: number; tipo_cbte: number; fecha: string; total: string; neto: string; iva: string; cotizacion: string; moneda: string;
-    punto_venta: number; numero: string; nombre: string | null; ventas_canal: number | null; emisor_id: number | null }>(`
+    punto_venta: number; numero: string; nombre: string | null; ventas_canal: number | null; emisor_id: number | null; interno: boolean; pedido: number | null }>(`
     select cb.id::int, cb.tipo_cbte, to_char(cb.fecha, 'YYYY-MM-DD') fecha, cb.importe_total total, cb.importe_neto neto, cb.importe_iva iva, cb.cotizacion, cb.moneda,
-           cb.punto_venta, cb.numero, cb.receptor_nombre nombre, cb.emisor_id::int emisor_id,
+           cb.punto_venta, cb.numero, cb.receptor_nombre nombre, cb.emisor_id::int emisor_id, cb.interno, cb.pedido_id::int pedido,
            (select pc.id::int from pedido p join canal ca on ca.id = p.canal_id join plan_cuenta pc on pc.id = ca.cuenta_ventas_id and pc.activa and pc.imputable
              where p.id = cb.pedido_id) ventas_canal
       from comprobante cb where cb.organizacion_id = $1 and cb.estado = 'autorizado'
@@ -335,15 +339,15 @@ export async function contabilizarPendientes(org: string, hasta = Date.now() + 6
     const k = cb.moneda === "PES" ? 1 : Number(cb.cotizacion) || 1;
     const total = r2(Number(cb.total) * k), iva = r2(Number(cb.iva) * k);
     const nro = `${String(cb.punto_venta).padStart(5, "0")}-${String(cb.numero).padStart(8, "0")}`;
-    await grabarAsiento(c, org, { fecha: cb.fecha, concepto: `${nc ? "Nota de crédito" : "Factura"} ${nro}${cb.nombre ? " · " + cb.nombre : ""}`,
-      origen: nc ? "nota_credito_venta" : "venta", referenciaId: cb.id, emisorId: cb.emisor_id,
+    await grabarAsiento(c, org, { fecha: cb.fecha, concepto: `${cb.interno ? nombreInterno({ tipo_cbte: cb.tipo_cbte, numero: cb.numero, pedido_id: cb.pedido }) : `${nc ? "Nota de crédito" : "Factura"} ${nro}`}${cb.nombre ? " · " + cb.nombre : ""}`,
+      origen: nc ? "nota_credito_venta" : "venta", referenciaId: cb.id, emisorId: cb.emisor_id, interno: cb.interno,
       lineas: lineasVenta({ total, iva, nc }, rol, cb.ventas_canal) });
   });
 
   // Costo de lo vendido, por factura (las notas de crédito no lo revierten: si
   // la mercadería vuelve, vuelve por un ajuste de stock).
-  const cmv = await consulta<{ id: number; fecha: string; costo: string | null; nro: string; emisor_id: number | null }>(`
-    select cb.id::int, cb.emisor_id::int emisor_id, to_char(cb.fecha, 'YYYY-MM-DD') fecha,
+  const cmv = await consulta<{ id: number; fecha: string; costo: string | null; nro: string; emisor_id: number | null; interno: boolean; tipo_cbte: number; pedido: number | null; numero: string }>(`
+    select cb.id::int, cb.emisor_id::int emisor_id, to_char(cb.fecha, 'YYYY-MM-DD') fecha, cb.interno, cb.tipo_cbte, cb.pedido_id::int pedido, cb.numero,
            (select sum(l.cantidad * coalesce(v.costo_promedio_ars, v.costo_ultimo_ars, 0)) from comprobante_linea l join variacion v on v.id = l.variacion_id
              where l.comprobante_id = cb.id) costo,
            lpad(cb.punto_venta::text, 5, '0') || '-' || lpad(cb.numero::text, 8, '0') nro
@@ -353,7 +357,7 @@ export async function contabilizarPendientes(org: string, hasta = Date.now() + 6
      order by cb.fecha, cb.id limit 500`, [org]);
   await correr("cmv", cmv, async (c, rol, x) => {
     const costo = r2(Number(x.costo ?? 0));
-    await grabarAsiento(c, org, { fecha: x.fecha, concepto: `Costo de la factura ${x.nro}`, origen: "cmv", referenciaId: x.id, emisorId: x.emisor_id,
+    await grabarAsiento(c, org, { fecha: x.fecha, concepto: x.interno ? `Costo del ${nombreInterno({ tipo_cbte: x.tipo_cbte, numero: x.numero, pedido_id: x.pedido })}` : `Costo de la factura ${x.nro}`, origen: "cmv", referenciaId: x.id, emisorId: x.emisor_id, interno: x.interno,
       lineas: [{ cuentaId: rol.cmv, debe: costo }, { cuentaId: rol.mercaderias, haber: costo }] });
   });
 
@@ -363,8 +367,8 @@ export async function contabilizarPendientes(org: string, hasta = Date.now() + 6
   // cuenta de Mercado Pago de su cuenta de ML (la de la cuenta conectada hoy
   // primero); pagado con el Mercado Pago de la tienda, a la de la tienda; si
   // no, a Cobros de canales a liquidar (SQL_CUENTA_COBRO).
-  const cobros = await consulta<{ id: number; fecha: string; total: string; comision: string | null; canal: string; id_externo: string | null; cuenta_mp: number | null; emisor_id: number | null }>(`
-    select p.id::int, max(cb.emisor_id)::int emisor_id, to_char(max(cb.fecha), 'YYYY-MM-DD') fecha,
+  const cobros = await consulta<{ id: number; fecha: string; total: string; comision: string | null; canal: string; id_externo: string | null; cuenta_mp: number | null; emisor_id: number | null; interno: boolean }>(`
+    select p.id::int, bool_or(cb.interno) interno, max(cb.emisor_id)::int emisor_id, to_char(max(cb.fecha), 'YYYY-MM-DD') fecha,
            sum(case when cb.tipo_cbte in (3, 8, 13) then -cb.importe_total else cb.importe_total end * case when cb.moneda = 'PES' then 1 else cb.cotizacion end) total,
            max(p.comision_ars) comision, max(ca.nombre) canal, max(p.id_externo) id_externo,
            ${SQL_CUENTA_COBRO} cuenta_mp
@@ -375,7 +379,7 @@ export async function contabilizarPendientes(org: string, hasta = Date.now() + 6
   await correr("cobro_pedido", cobros, async (c, rol, p) => {
     const lineas = lineasCobroPedido({ total: Number(p.total), comision: Number(p.comision ?? 0) }, rol, p.cuenta_mp);
     if (!lineas.length) return;
-    const asiento = await grabarAsiento(c, org, { fecha: p.fecha, concepto: `Cobro del pedido ${p.id_externo ?? p.id} · ${p.canal}`, origen: "cobro_pedido", referenciaId: p.id, lineas, emisorId: p.emisor_id });
+    const asiento = await grabarAsiento(c, org, { fecha: p.fecha, concepto: `Cobro del pedido ${p.id_externo ?? p.id} · ${p.canal}`, origen: "cobro_pedido", referenciaId: p.id, lineas, emisorId: p.emisor_id, interno: p.interno });
     // Y su movimiento en la cuenta de fondos de Mercado Pago (lib/administracion/cobros-fondos.ts).
     if (asiento) await movimientoDeCobro(c, org, asiento);
   });
@@ -514,8 +518,8 @@ export async function contabilizarPendientes(org: string, hasta = Date.now() + 6
   // diferencias.ts). Fecha: la del más nuevo de los dos (el día en que se
   // pudo imputar). Al anular el recibo, deshacerCc() anula este asiento.
   const imps = await consulta<{ id: number; fecha: string; tercero_tipo: "cliente" | "proveedor"; tercero: string; deb_cancelado: string; deb_importe: string; deb_ars: string;
-    cre_cancelado: string; cre_importe: string; cre_ars: string; deb_desc: string; cre_desc: string; emisor_id: number | null }>(`
-    select i.id::int, d.emisor_id::int emisor_id, to_char(greatest(d.fecha, c.fecha), 'YYYY-MM-DD') fecha, d.tercero_tipo, coalesce(cl.nombre, pr.nombre, '') tercero,
+    cre_cancelado: string; cre_importe: string; cre_ars: string; deb_desc: string; cre_desc: string; emisor_id: number | null; interno: boolean }>(`
+    select i.id::int, (d.interno or c.interno) interno, d.emisor_id::int emisor_id, to_char(greatest(d.fecha, c.fecha), 'YYYY-MM-DD') fecha, d.tercero_tipo, coalesce(cl.nombre, pr.nombre, '') tercero,
            i.importe deb_cancelado, d.importe deb_importe, d.importe_ars deb_ars,
            coalesce(i.importe_credito, i.importe) cre_cancelado, c.importe cre_importe, c.importe_ars cre_ars, d.descripcion deb_desc, c.descripcion cre_desc
       from cc_imputacion i join cc_movimiento d on d.id = i.debito_id join cc_movimiento c on c.id = i.credito_id
@@ -529,7 +533,7 @@ export async function contabilizarPendientes(org: string, hasta = Date.now() + 6
     const lineas = lineasDiferenciaCambio(i.tercero_tipo, dif, rol);
     if (!lineas.length) return;
     await grabarAsiento(c, org, { fecha: i.fecha, concepto: `Diferencia de cambio · ${i.deb_desc} con ${i.cre_desc}${i.tercero ? " · " + i.tercero : ""}`,
-      origen: "diferencia_cambio", referenciaId: i.id, lineas, emisorId: i.emisor_id });
+      origen: "diferencia_cambio", referenciaId: i.id, lineas, emisorId: i.emisor_id, interno: i.interno });
   });
 
   // Diferencia entre lo facturado y lo recibido en las facturas de compra
@@ -612,9 +616,10 @@ const enUsd = (moneda: Moneda, expr: string) => (moneda === "USD" ? `(${expr}) /
 
 /** Libro diario: asientos del período con sus líneas. Los libros se pueden pedir de una razón social (`emisorId`) o de todas (null). */
 export async function libroDiario(org: string, desde: string, hasta: string, emisorId: number | null = null, moneda: Moneda = "ARS") {
+  const ve = await verTodo();
   const asientos = await consulta<{ id: number; numero: number; fecha: string; concepto: string; origen: string; estado: string }>(`
     select id::int, numero::int, to_char(fecha, 'YYYY-MM-DD') fecha, concepto, origen, estado from asiento
-     where organizacion_id = $1 and fecha between $2 and $3 and ($4::bigint is null or emisor_id = $4) order by fecha, numero limit 2000`, [org, desde, hasta, emisorId]);
+     where organizacion_id = $1 and fecha between $2 and $3 and ($4::bigint is null or emisor_id = $4)${ve ? "" : " and not interno"} order by fecha, numero limit 2000`, [org, desde, hasta, emisorId]);
   const lineas = asientos.length ? await consulta<{ asiento_id: number; codigo: string; nombre: string; debe: number; haber: number; detalle: string | null }>(`
     select l.asiento_id::int, p.codigo, p.nombre, (${enUsd(moneda, "l.debe")})::float debe, (${enUsd(moneda, "l.haber")})::float haber, l.detalle
       from asiento_linea l join asiento a on a.id = l.asiento_id join plan_cuenta p on p.id = l.cuenta_id where l.asiento_id = any($1::bigint[]) order by l.asiento_id, l.orden`, [asientos.map((a) => a.id)]) : [];
@@ -625,34 +630,37 @@ export async function libroDiario(org: string, desde: string, hasta: string, emi
 
 /** Mayor de una cuenta: saldo anterior y movimientos del período con saldo acumulado. */
 export async function libroMayor(org: string, cuentaId: number, desde: string, hasta: string, emisorId: number | null = null, moneda: Moneda = "ARS") {
+  const soloVisible = (await verTodo()) ? "" : " and not a.interno";
   const ant = await una<{ s: number }>(`
     select coalesce(sum(${enUsd(moneda, "l.debe - l.haber")}), 0)::float s from asiento_linea l join asiento a on a.id = l.asiento_id
-     where l.cuenta_id = $1 and a.organizacion_id = $2 and a.estado = 'vigente' and a.fecha < $3 and ($4::bigint is null or a.emisor_id = $4)`, [cuentaId, org, desde, emisorId]);
+     where l.cuenta_id = $1 and a.organizacion_id = $2 and a.estado = 'vigente' and a.fecha < $3 and ($4::bigint is null or a.emisor_id = $4)${soloVisible}`, [cuentaId, org, desde, emisorId]);
   const movs = await consulta<{ asiento_id: number; numero: number; fecha: string; concepto: string; debe: number; haber: number; detalle: string | null }>(`
     select a.id::int asiento_id, a.numero::int, to_char(a.fecha, 'YYYY-MM-DD') fecha, a.concepto, (${enUsd(moneda, "l.debe")})::float debe, (${enUsd(moneda, "l.haber")})::float haber, l.detalle
       from asiento_linea l join asiento a on a.id = l.asiento_id
-     where l.cuenta_id = $1 and a.organizacion_id = $2 and a.estado = 'vigente' and a.fecha between $3 and $4 and ($5::bigint is null or a.emisor_id = $5) order by a.fecha, a.numero limit 3000`,
+     where l.cuenta_id = $1 and a.organizacion_id = $2 and a.estado = 'vigente' and a.fecha between $3 and $4 and ($5::bigint is null or a.emisor_id = $5)${soloVisible} order by a.fecha, a.numero limit 3000`,
     [cuentaId, org, desde, hasta, emisorId]);
   let s = ant?.s ?? 0;
   return { anterior: s, movimientos: movs.map((m) => ({ ...m, saldo: (s = r2(s + m.debe - m.haber)) })) };
 }
 
 /** Sumas y saldos al `hasta` (desde el `desde`, para el período; el saldo es acumulado). */
-export function sumasYSaldos(org: string, desde: string, hasta: string, emisorId: number | null = null, moneda: Moneda = "ARS") {
+export async function sumasYSaldos(org: string, desde: string, hasta: string, emisorId: number | null = null, moneda: Moneda = "ARS") {
+  const soloVisible = (await verTodo()) ? "" : " and not a.interno";
   return consulta<{ id: number; codigo: string; nombre: string; tipo: Tipo; debe: number; haber: number; saldo: number }>(`
     select p.id::int, p.codigo, p.nombre, p.tipo,
            coalesce(sum(${enUsd(moneda, "l.debe")}) filter (where a.fecha >= $2), 0)::float debe,
            coalesce(sum(${enUsd(moneda, "l.haber")}) filter (where a.fecha >= $2), 0)::float haber,
            coalesce(sum(${enUsd(moneda, "l.debe - l.haber")}), 0)::float saldo
-      from plan_cuenta p join asiento_linea l on l.cuenta_id = p.id join asiento a on a.id = l.asiento_id and a.estado = 'vigente' and a.fecha <= $3 and ($4::bigint is null or a.emisor_id = $4)
+      from plan_cuenta p join asiento_linea l on l.cuenta_id = p.id join asiento a on a.id = l.asiento_id and a.estado = 'vigente' and a.fecha <= $3 and ($4::bigint is null or a.emisor_id = $4)${soloVisible}
      where p.organizacion_id = $1 group by p.id order by p.codigo`, [org, desde, hasta, emisorId]);
 }
 
 /** Estado de resultados del período: ingresos y egresos por cuenta. */
 export async function estadoDeResultados(org: string, desde: string, hasta: string, emisorId: number | null = null, moneda: Moneda = "ARS") {
+  const soloVisible = (await verTodo()) ? "" : " and not a.interno";
   const filas = await consulta<{ codigo: string; nombre: string; tipo: Tipo; importe: number }>(`
     select p.codigo, p.nombre, p.tipo, sum(${enUsd(moneda, "case when p.tipo = 'ingreso' then l.haber - l.debe else l.debe - l.haber end")})::float importe
-      from plan_cuenta p join asiento_linea l on l.cuenta_id = p.id join asiento a on a.id = l.asiento_id and a.estado = 'vigente' and a.fecha between $2 and $3 and ($4::bigint is null or a.emisor_id = $4)
+      from plan_cuenta p join asiento_linea l on l.cuenta_id = p.id join asiento a on a.id = l.asiento_id and a.estado = 'vigente' and a.fecha between $2 and $3 and ($4::bigint is null or a.emisor_id = $4)${soloVisible}
      where p.organizacion_id = $1 and p.tipo in ('ingreso', 'egreso') group by p.id having sum(l.debe - l.haber) <> 0 order by p.codigo`, [org, desde, hasta, emisorId]);
   const ingresos = filas.filter((f) => f.tipo === "ingreso"), egresos = filas.filter((f) => f.tipo === "egreso");
   const ti = r2(ingresos.reduce((s, f) => s + f.importe, 0)), te = r2(egresos.reduce((s, f) => s + f.importe, 0));

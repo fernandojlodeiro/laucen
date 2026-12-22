@@ -11,6 +11,7 @@
 // publicación o canal) dice "Venta del pedido N" en el mismo renglón.
 // Arriba, "Ver en Mercado Libre ↗" (en otra pestaña).
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import Link from "next/link";
 import { consulta } from "@/lib/erp/base";
 import { paginarEnMemoria } from "@/lib/lista";
@@ -118,6 +119,7 @@ export default async function HistorialPublicacion({ params, searchParams }: { p
      where mi.organizacion_id = $1 and mi.item_id = $2`, [org, item]);
   const existe = !!pub?.cuenta;
 
+  const visible = sqlVentaVisible(await verTodo(), "p.id");
   const [cambios, cola, campanas, ventas, cancelaciones] = await Promise.all([
     consulta<{ fecha: Date; variation_id: string; campo: string; antes: string | null; despues: string | null; origen: string }>(`
       select fecha, variation_id, campo, antes, despues, origen from meli_item_cambio
@@ -131,7 +133,7 @@ export default async function HistorialPublicacion({ params, searchParams }: { p
     consulta<{ fecha: Date; pedido: number; canal: string; cantidad: number; item: string | null; estado: string }>(`
       select p.fecha, p.id::int pedido, ca.nombre canal, l.cantidad::int, l.datos_externos #>> '{ml,item_id}' item, p.estado
         from pedido_linea l join pedido p on p.id = l.pedido_id join canal ca on ca.id = p.canal_id
-       where l.organizacion_id = $1 and (l.datos_externos #>> '{ml,item_id}' = $2 or l.variacion_id in (
+       where l.organizacion_id = $1 and ${visible} and (l.datos_externos #>> '{ml,item_id}' = $2 or l.variacion_id in (
              select pu.variacion_id from meli_item mi join publicacion pu on pu.id = mi.publicacion_id where mi.organizacion_id = $1 and mi.item_id = $2))`, [org, item]),
     // Cuándo se canceló (o devolvió) un pedido del mismo producto: explica que el stock vuelva y se reactive.
     consulta<{ fecha: Date; pedido: number; estado: string }>(`

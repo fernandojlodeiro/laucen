@@ -9,6 +9,7 @@
 // Una "compra" es un pedido, un carrito de ML (o la venta si no tiene carrito) o un pedido de Virtual Seller.
 // Los nombres genéricos ("Consumidor final", "CF"…) no son un cliente: no entran al ranking.
 
+import { verTodo } from "@/lib/ver-todo";
 import { consulta } from "@/lib/erp/base";
 
 /** Cuántos mostrar (Fer, 12/10: los primeros 50, 100 o 200). */
@@ -37,6 +38,8 @@ export async function rankingClientes(org: string, f: FiltroRanking): Promise<Fi
   const valores: unknown[] = [org];
   const p = (v: unknown) => { valores.push(v); return `$${valores.length}`; };
   const donde = ["e.organizacion_id = $1"];
+  // La vista precalculada no guarda el pedido: la compra de un pedido es 'p' + su número.
+  if (!(await verTodo())) donde.push("not exists (select 1 from pedido sf where sf.sin_factura and sf.organizacion_id = e.organizacion_id and 'p' || sf.id = e.compra)");
   if (f.desde) donde.push(`e.fecha >= (${p(f.desde)}::date)::timestamp at time zone 'America/Argentina/Buenos_Aires'`);
   if (f.hasta) donde.push(`e.fecha < (${p(f.hasta)}::date + 1)::timestamp at time zone 'America/Argentina/Buenos_Aires'`);
   if (f.sinNotebooks) donde.push("not e.notebook");

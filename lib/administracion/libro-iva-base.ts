@@ -46,7 +46,7 @@ export async function ventasDelPeriodo(org: string, desde: string, hasta: string
       from comprobante c
       left join pedido p on p.id = c.pedido_id
       left join canal ca on ca.id = p.canal_id
-     where c.organizacion_id = $1 and c.estado = 'autorizado' and c.ambiente = 'produccion' and c.numero is not null
+     where c.organizacion_id = $1 and c.estado = 'autorizado' and c.ambiente = 'produccion' and not c.interno and c.numero is not null
        and c.fecha between $2::date and $3::date
        and ($4::bigint is null or p.canal_id = $4) and ($5::bigint is null or c.emisor_id = $5)`, [org, desde, hasta, canalId ?? null, emisorId]);
   return filas.map((f) => {
@@ -222,7 +222,7 @@ export async function avisosDelPeriodo(org: string, desde: string, hasta: string
   if (borr.despachos) avisos.push({ texto: `${borr.despachos} despacho(s) del período siguen en borrador: no entran hasta registrarlos.`, enlace: "/compras/despachos" });
   const vent = await consulta<{ estado: string; ambiente: string; n: number }>(`
     select estado, ambiente, count(*)::int n from comprobante
-     where organizacion_id = $1 and fecha between $2::date and $3::date and not (estado = 'autorizado' and ambiente = 'produccion') and ($4::bigint is null or emisor_id = $4)
+     where organizacion_id = $1 and not interno and fecha between $2::date and $3::date and not (estado = 'autorizado' and ambiente = 'produccion') and ($4::bigint is null or emisor_id = $4)
      group by 1, 2`, [org, desde, hasta, emisorId]);
   const homo = vent.filter((v) => v.ambiente !== "produccion" && v.estado === "autorizado").reduce((s, v) => s + v.n, 0);
   const sinCae = vent.filter((v) => v.ambiente === "produccion" && v.estado !== "autorizado").reduce((s, v) => s + v.n, 0);

@@ -8,6 +8,7 @@
 //   - bienvenida al crear la cuenta en la tienda
 //   - la factura en PDF, al autorizarse, a los clientes con «Factura por mail» tildado
 
+import { nombreInterno } from "@/lib/arca/nombre";
 import { consulta, una } from "@/lib/erp/base";
 import { formatear, type Moneda } from "@/lib/moneda";
 import { nombreTienda, tiendaDelCanal, type Tienda } from "@/lib/tienda/tienda";
@@ -234,9 +235,9 @@ export async function mailRecuperarClave(t: Tienda, email: string, codigo: strin
 /** La factura en PDF, a los clientes con «Factura por mail» tildado y mail cargado (no las de ventas de
  *  Mercado Libre, que van a ML). Con `manual`, aunque no tenga el tilde. Sin nota de crédito. */
 export async function mailFactura(org: string, comprobanteId: number, o: { manual?: boolean } = {}): Promise<Resultado> {
-  const c = await una<{ tipo_cbte: number; punto_venta: number; numero: string | null; estado: string; pedido_id: number | null; email: string | null; nombre: string | null;
+  const c = await una<{ interno: boolean; tipo_cbte: number; punto_venta: number; numero: string | null; estado: string; pedido_id: number | null; email: string | null; nombre: string | null;
     por_mail: boolean | null; canal_tipo: string | null }>(`
-    select cb.tipo_cbte, cb.punto_venta, cb.numero::text, cb.estado, cb.pedido_id::int,
+    select cb.interno, cb.tipo_cbte, cb.punto_venta, cb.numero::text, cb.estado, cb.pedido_id::int,
            coalesce(p.datos_externos #>> '{tienda,contacto,email}', cl.email) email, coalesce(p.datos_externos #>> '{tienda,contacto,nombre}', cl.nombre_pila, cl.nombre) nombre, coalesce((p.datos_externos #>> '{tienda,contacto,factura_mail}')::boolean, cl.factura_por_mail) por_mail, ca.tipo canal_tipo
       from comprobante cb left join pedido p on p.id = cb.pedido_id left join canal ca on ca.id = p.canal_id
       left join cliente cl on cl.id = coalesce(cb.cliente_id, p.cliente_id)
@@ -252,7 +253,7 @@ export async function mailFactura(org: string, comprobanteId: number, o: { manua
   const t = await tiendaParaPedido(org, c.pedido_id);
   if (!t) return { ok: false, motivo: "sin_tienda" };
   const { pdfComprobante } = await import("@/lib/arca/pdf");
-  const nombreCbte = `${tipo?.nombre ?? "Factura"} ${String(c.punto_venta).padStart(5, "0")}-${String(c.numero ?? "").padStart(8, "0")}`;
+  const nombreCbte = c.interno ? nombreInterno(c) : `${tipo?.nombre ?? "Factura"} ${String(c.punto_venta).padStart(5, "0")}-${String(c.numero ?? "").padStart(8, "0")}`;
   const marca = await marcaDe(t);
   return enviarMail(org, {
     para: c.email, asunto: `Tu ${nombreCbte}`, remitente: remitenteDe(t), tipo: "factura", clave: o.manual ? null : `factura:${comprobanteId}`,
@@ -260,7 +261,7 @@ export async function mailFactura(org: string, comprobanteId: number, o: { manua
     // Un mail normal, sin título grande (Fer, 25/10).
     html: plantilla(marca, null,
       `<p>${saludo(c.nombre)}</p>
-       <p>Te mandamos la factura${c.pedido_id ? ` correspondiente a tu pedido <b>#${c.pedido_id}</b>` : ""}, adjunta en PDF (${escapar(nombreCbte)}).</p>
+       <p>Te mandamos ${c.interno ? "el comprobante" : "la factura"}${c.pedido_id ? ` correspondiente a tu pedido <b>#${c.pedido_id}</b>` : ""}, adjunta en PDF (${escapar(nombreCbte)}).</p>
        <p>¡Muchas gracias por tu compra!</p>`),
     adjuntos: [{ nombre: `${nombreCbte.replace(/\s+/g, "-")}.pdf`, datos: await pdfComprobante(org, comprobanteId), tipo: "application/pdf" }],
   });

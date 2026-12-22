@@ -7,6 +7,7 @@
 // (manda el formulario "ficha" de la sección). En las grillas, el lápiz es de
 // cada fila (?editar=<id>) y el alta va detrás de "Nuevo …" arriba a la derecha.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import PreventaProducto from "./Preventa";
 import MarcaMercado from "@/app/componentes/MarcaMercado";
 import { esEstadoMercado, sqlEstadoMercado } from "@/lib/seguimiento/estado-mercado";
@@ -80,7 +81,7 @@ export default async function FichaProducto({ params, searchParams }: { params: 
            (select count(*) from cucarda c where c.organizacion_id = $1 and c.estado = 'activa')::int cucardas_activas,
            (select count(*) from seguimiento_pub sg where sg.producto_id = $2 and sg.organizacion_id = $1)::int seguimiento,
            -- Ventas: renglones vendidos en todos los canales, sin las canceladas (pestaña Ventas).
-           (select count(*) from venta_estadistica e where e.organizacion_id = $1 and e.variacion_id = any(array(select v.id from variacion v where v.producto_id = $2))
+           (select count(*) from venta_estadistica e where e.organizacion_id = $1 and ${sqlVentaVisible(await verTodo(), "e.pedido_id")} and e.variacion_id = any(array(select v.id from variacion v where v.producto_id = $2))
               and e.estado not in ('cancelled', 'cancelado', 'invalid'))::int ventas,
            ${sqlEstadoMercado("$2::bigint")} mercado,
            -- Compras: renglones de invoices confirmados y de compras por courier (las vinculadas a un invoice no cuentan dos veces).

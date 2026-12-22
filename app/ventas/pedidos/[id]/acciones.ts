@@ -26,6 +26,8 @@ import { altaOca, anularOca, envioOcaDe, seguirEnvio } from "@/lib/oca/envios";
 import { altaAndreani, anularAndreani, envioAndreaniDe, seguirEnvio as seguirEnvioAndreani } from "@/lib/andreani/envios";
 import { cancelarPedido } from "@/lib/pedidos/cancelar";
 import { clientePresenteRetira, clientePresenteRetiraMl } from "@/lib/pedidos/retiro";
+import { puedeVerTodo, sqlComprobanteVisible } from "@/lib/ver-todo";
+import { ponerSinFactura } from "@/lib/pedidos/sin-factura";
 import { reactivarPedido } from "@/lib/pedidos/reserva";
 
 export async function accionFacturar(fd: FormData) {
@@ -34,6 +36,7 @@ export async function accionFacturar(fd: FormData) {
   const volver = `/ventas/pedidos/${pid}`;
   await intentar(volver, async () => {
     if (!pid) throw new ErrorErp("El pedido no existe.");
+    if (!puedeVerTodo(s) && (await una("select 1 from pedido where id = $1 and organizacion_id = $2 and sin_factura", [pid, s.org.id]))) throw new ErrorErp("Este pedido no se factura desde acá.");
     // prepararFactura verifica que el pedido sea de la organización (y que no
     // sea un carrito de ML en espera).
     const cid = await prepararFactura(s.org.id, pid, s.usuario.id);
@@ -211,9 +214,10 @@ export async function accionCancelarPedido(fd: FormData) {
   const s = await entrarErp("pedidos_ver");
   const pid = id(fd, "pedido_id");
   const nc = fd.get("nc") === "1";
+  const ve = puedeVerTodo(s);
   return deFondo(s, `cancelar-${pid}`, `Cancelar el pedido ${pid}`, async () => {
     await pedidoOperable(s.org.id, pid);
-    const r = await cancelarPedido(s.org.id, pid, s.usuario.id, { notaCredito: nc });
+    const r = await cancelarPedido(s.org.id, pid, s.usuario.id, { notaCredito: nc, verTodo: ve });
     revalidatePath(`/ventas/pedidos/${pid}`);
     const listo = r.hecho.join(" · ");
     if (r.fallo.length) throw new ErrorErp(`${listo}. Falló: ${r.fallo.join(" · ")}. Eso hay que hacerlo a mano desde el pedido.`);
@@ -332,6 +336,19 @@ export async function accionLiberarFactura(fd: FormData) {
   });
 }
 
+/** «Sin factura» del pedido (orden #1235). Sólo con «Ver todo». */
+export async function accionSinFactura(fd: FormData) {
+  const s = await entrarErp("pedidos_ver");
+  const pid = id(fd, "pedido_id");
+  const volver = `/ventas/pedidos/${pid}`;
+  await intentar(volver, async () => {
+    if (!puedeVerTodo(s)) throw new ErrorErp("No tenés permiso para eso.");
+    await ponerSinFactura(s.org.id, pid, fd.get("valor") === "1");
+    revalidatePath(volver);
+    return { ir: volver };
+  });
+}
+
 /** Las observaciones que salen en la próxima factura del pedido. */
 export async function accionLeyendaFactura(fd: FormData) {
   const s = await entrarErp("facturacion_ver");
@@ -354,7 +371,7 @@ export async function accionFacturaWhatsapp(fd: FormData) {
   const cid = id(fd, "comprobante_id");
   const volver = `/ventas/pedidos/${pid}`;
   await intentar(volver, async () => {
-    if (!cid || !(await una("select 1 from comprobante where id = $1 and organizacion_id = $2 and pedido_id = $3", [cid, s.org.id, pid]))) throw new ErrorErp("El comprobante no existe.");
+    if (!cid || !(await una(`select 1 from comprobante cb where cb.id = $1 and cb.organizacion_id = $2 and cb.pedido_id = $3 and ${sqlComprobanteVisible(puedeVerTodo(s))}`, [cid, s.org.id, pid]))) throw new ErrorErp("El comprobante no existe.");
     const { enviarFacturaWhatsapp } = await import("@/lib/facturacion/envio");
     const r = await enviarFacturaWhatsapp(s.org.id, cid, { manual: true });
     revalidatePath(volver);
@@ -369,7 +386,7 @@ export async function accionFacturaMail(fd: FormData) {
   const cid = id(fd, "comprobante_id");
   const volver = `/ventas/pedidos/${pid}`;
   await intentar(volver, async () => {
-    if (!cid || !(await una("select 1 from comprobante where id = $1 and organizacion_id = $2 and pedido_id = $3", [cid, s.org.id, pid]))) throw new ErrorErp("El comprobante no existe.");
+    if (!cid || !(await una(`select 1 from comprobante cb where cb.id = $1 and cb.organizacion_id = $2 and cb.pedido_id = $3 and ${sqlComprobanteVisible(puedeVerTodo(s))}`, [cid, s.org.id, pid]))) throw new ErrorErp("El comprobante no existe.");
     const { mailFactura } = await import("@/lib/correo/mails");
     const r = await mailFactura(s.org.id, cid, { manual: true });
     revalidatePath(volver);
@@ -517,7 +534,8 @@ export async function accionCambiarCliente(pid: number, clienteId: number): Prom
   const s = await entrarErp("pedidos_ver");
   try {
     if (!(await una("select 1 from pedido where id = $1 and organizacion_id = $2", [pid, s.org.id]))) throw new ErrorErp("El pedido no existe.");
-    const facturado = await una(`select 1 from comprobante cb where cb.organizacion_id = $1 and cb.pedido_id = $2 and ${sqlFacturaVigente("cb")}`, [s.org.id, pid]);
+    const ve = puedeVerTodo(s);
+    const facturado = await una(`select 1 from comprobante cb where cb.organizacion_id = $1 and cb.pedido_id = $2 and ${sqlFacturaVigente("cb")} and ${sqlComprobanteVisible(ve)}`, [s.org.id, pid]);
     if (facturado && !tienePermiso(s.permisos, "facturacion_ver")) throw new ErrorErp("El pedido ya está facturado: el cliente lo cambia quien puede facturar.");
     const r = await cambiarClientePedido(s.org.id, pid, clienteId, s.usuario.id);
     revalidatePath(`/ventas/pedidos/${pid}`);
@@ -525,6 +543,8 @@ export async function accionCambiarCliente(pid: number, clienteId: number): Prom
     try {
       const m = await refacturar(s.org.id, pid, s.usuario.id);
       revalidatePath("/administracion/facturacion");
+      // Se rehízo un «Pedido FC» que esta persona no ve: no se le cuenta.
+      if (!facturado) return { ok: `Listo: el cliente ahora es ${r.nuevo}.` };
       return { ok: `Listo: el cliente ahora es ${r.nuevo}. ${m}` };
     } catch (e) {
       return { error: `El cliente ya es ${r.nuevo}, pero la factura nueva no salió: ${motivoErp(e)} Probá con «Refacturar con datos actuales».` };

@@ -45,7 +45,7 @@ export const sqlEstadoFacturaMl = (cb = "cb") => `(case when ${cb}.ml_subida_ts 
  *  intentó) / null (no tiene factura o no es de ML). */
 export const sqlFacturaMlDelPedido = (p = "p") => `(select coalesce(${sqlEstadoFacturaMl("fx")}, 'falta')
     from comprobante fx join canal cx on cx.id = ${p}.canal_id and cx.tipo = 'mercadolibre'
-   where fx.pedido_id = ${p}.id and fx.estado = 'autorizado' and fx.tipo_cbte in (1, 6, 11) and ${p}.id_externo is not null
+   where fx.pedido_id = ${p}.id and fx.estado = 'autorizado' and not fx.interno and fx.tipo_cbte in (1, 6, 11) and ${p}.id_externo is not null
    order by fx.id desc limit 1)`;
 
 /** Cómo se muestra cada estado (para pantallas). */
@@ -73,6 +73,8 @@ async function candidatos(org: string, ids: number[] | null, limite = 2000): Pro
       join pedido p on p.id = cb.pedido_id
       join canal ca on ca.id = p.canal_id and ca.tipo = 'mercadolibre'
      where cb.organizacion_id = $1 and cb.estado = 'autorizado' and cb.ml_subida_ts is null
+       -- Un comprobante interno («Pedido FC / NC») no se sube nunca.
+       and not cb.interno
        and coalesce(p.id_externo, '') ~ '^[0-9]+$'
        -- Mercado Libre acepta UN solo documento fiscal por venta: la nota de crédito no se sube, y una
        -- factura nueva sólo si la venta no tiene otro subido, o si es la de una refacturación
@@ -118,7 +120,7 @@ export async function subirFacturaConBoton(org: string, comprobanteId: number, u
 /** La última factura (o nota de crédito) del pedido que se puede subir. */
 export async function subirFacturaDelPedidoConBoton(org: string, pedidoId: number, usuario: string | null): Promise<string> {
   const ids = (await consulta<{ id: number }>(
-    "select id::int from comprobante where organizacion_id = $1 and pedido_id = $2 and estado = 'autorizado' order by id", [org, pedidoId])).map((x) => x.id);
+    "select id::int from comprobante where organizacion_id = $1 and pedido_id = $2 and estado = 'autorizado' and not interno order by id", [org, pedidoId])).map((x) => x.id);
   if (!ids.length) throw new ErrorErp("El pedido no tiene ninguna factura autorizada.");
   const c = await candidatos(org, ids);
   if (!c.length) throw new ErrorErp(await porQueNo(org, ids[ids.length - 1]));
@@ -202,11 +204,12 @@ export async function enviarFactura(org: string, payload: Record<string, unknown
   subir: SubirArchivo = subirDeVerdad): Promise<ResultadoEnvioFactura> {
   const id = Number(payload.comprobante_id);
   const cb = await una<{ estado: string; ml_subida_ts: Date | null; tipo_cbte: number; punto_venta: number; numero: string | null; pack_id: string | null;
-    canal_id: string | null; carrito_ultimo_evento_ts: Date | null; ahora: Date; reemplaza: boolean; pedido_id: string | null }>(`
+    canal_id: string | null; carrito_ultimo_evento_ts: Date | null; ahora: Date; reemplaza: boolean; pedido_id: string | null; interno: boolean }>(`
     select cb.estado, cb.ml_subida_ts, cb.tipo_cbte, cb.punto_venta, cb.numero::text, p.id_externo pack_id, p.canal_id, p.carrito_ultimo_evento_ts, now() ahora,
-           cb.ml_reemplaza reemplaza, cb.pedido_id
+           cb.ml_reemplaza reemplaza, cb.pedido_id, cb.interno
       from comprobante cb left join pedido p on p.id = cb.pedido_id where cb.id = $1 and cb.organizacion_id = $2`, [id, org]);
   if (!cb) return { tipo: "error", mensaje: "El comprobante ya no existe." };
+  if (cb.interno) return { tipo: "error", mensaje: "Ese comprobante no se sube a Mercado Libre." };
   if (cb.ml_subida_ts) return { tipo: "respuesta", r: { status: 200, datos: { ya_estaba: true } }, enviado: false };
   if (cb.estado !== "autorizado") return { tipo: "error", mensaje: "El comprobante no está autorizado por ARCA." };
   const pack = String(cb.pack_id ?? "");
@@ -264,7 +267,7 @@ async function avisarFacturaNueva(org: string, pedidoId: number, comprobante: st
 /** El estado en ML de un comprobante, para su ficha y la del pedido. */
 export async function estadoFacturaMl(org: string, comprobanteId: number) {
   return una<{ es_ml: boolean; estado: string | null; subida_ts: Date | null; documento_id: string | null; error: string | null; cola_id: number | null }>(`
-    select (ca.tipo = 'mercadolibre' and p.id_externo is not null) es_ml, ${sqlEstadoFacturaMl("cb")} estado, cb.ml_subida_ts subida_ts,
+    select (ca.tipo = 'mercadolibre' and p.id_externo is not null and not cb.interno) es_ml, ${sqlEstadoFacturaMl("cb")} estado, cb.ml_subida_ts subida_ts,
            cb.ml_documento_id documento_id,
            (select q.ultimo_error from ml_cola q where q.tipo = 'factura' and q.item_id = 'cbte:' || cb.id order by q.id desc limit 1) error,
            (select q.id::int from ml_cola q where q.tipo = 'factura' and q.item_id = 'cbte:' || cb.id order by q.id desc limit 1) cola_id

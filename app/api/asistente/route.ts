@@ -6,6 +6,7 @@
 //   GET ?conversacion=<id> → los mensajes de una conversación propia.
 // Pide sesión y el permiso «Asistente»; respeta el tope de gasto del mes.
 
+import { conVerTodo, puedeVerTodo } from "@/lib/ver-todo";
 import type { NextRequest } from "next/server";
 import { sesionActual } from "@/lib/tenancy";
 import { tienePermiso } from "@/lib/permisos";
@@ -107,13 +108,13 @@ export async function POST(req: NextRequest) {
       }
 
       if (adjuntos.length) enviar({ tipo: "estado", texto: "Mirando lo que mandaste…" });
-      const r = await preguntar({
+      const r = await conVerTodo(puedeVerTodo(s), async () => preguntar({
         adjuntos: adjuntos.length ? await bloquesDeAdjuntos(adjuntos) : [],
         nombre: config.nombre, fuera: config.fueraDelSistema, ruta, pregunta, conversacionId: conversacion!,
         historia: historia.reverse(),
         q: { org, orgNombre: s.org.nombre, usuario: s.usuario.nombre || s.usuario.email, usuarioId: s.usuario.id, authId: s.usuario.authId ?? "", superadmin: s.superadmin, esFer, permisos: s.permisos, moneda },
         alAvanzar: (estado) => enviar({ tipo: "estado", texto: estado }),
-      });
+      }));
       const [motivo, tecnico] = r.error ? r.error.split("|") : [null, null];
       const texto = r.error ? motivo! : r.texto;
       const m = await una<{ id: number }>(`

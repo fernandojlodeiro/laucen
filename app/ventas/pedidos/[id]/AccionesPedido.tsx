@@ -77,7 +77,7 @@ export default async function AccionesPedido({ org, pid, editable, superadmin = 
 
   const cancelar = !CERRADOS.includes(p.estado) ? await queArrastraCancelar(org, pid) : null;
   const botonCancelar = cancelar && !motivoNoCancelable(p.estado, cancelar)
-    ? <CancelarPedido pid={pid} presupuesto={esPresupuesto} oca={cancelar.oca} factura={cancelar.factura?.texto ?? null}
+    ? <CancelarPedido pid={pid} presupuesto={esPresupuesto} oca={cancelar.oca} factura={cancelar.factura && !cancelar.factura.interno ? cancelar.factura.texto : null}
         payway={cancelar.payway ? { importe: formatear(cancelar.payway.importe, "ARS"), mismoDia: cancelar.payway.mismoDia } : null} />
     : null;
 

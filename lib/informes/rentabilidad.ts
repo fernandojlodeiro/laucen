@@ -22,6 +22,7 @@
 //   margen  = venta − cargos − costo − flete − almacenamiento (y % sobre la venta).
 // Entran las ventas que no están "nuevo" (sin pagar), canceladas ni devueltas.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { consulta } from "@/lib/erp/base";
 import { sqlCargosMl, sqlCargosMlUsd } from "@/lib/mercadolibre/facturacion";
 import type { Moneda } from "@/lib/moneda";
@@ -81,6 +82,7 @@ export async function rentabilidad(org: string, f: FiltroRentabilidad, moneda: M
   const almacenUnit = `(case when exists (select 1 from deposito dd where dd.id = p.deposito_id and dd.tipo = 'full_ml')
     then almacenamiento_full_unitario(p.canal_id, l.variacion_id, p.fecha) end)${usd ? ` / nullif(${tc}, 0)` : ""}`;
   const estimado = f.estimar && f.costo !== "fob" ? `(${costoUnitario("fob", moneda)} * ${1 + RECARGO_ESTIMADO_PCT / 100})` : "null";
+  const visible = sqlVentaVisible(await verTodo(), "p.id");
   const base = `
     with l as (
       select p.id pedido_id, p.fecha, p.id_externo, p.canal_id, ca.nombre canal, l.variacion_id, v.producto_id, coalesce(v.sku, l.sku) sku, l.titulo, l.cantidad,
@@ -94,7 +96,7 @@ export async function rentabilidad(org: string, f: FiltroRentabilidad, moneda: M
         from pedido p join canal ca on ca.id = p.canal_id
         join pedido_linea l on l.pedido_id = p.id
         left join variacion v on v.id = l.variacion_id
-       where p.organizacion_id = $1 and p.estado not in ('presupuesto', 'nuevo', 'cancelado', 'devuelto')
+       where p.organizacion_id = $1 and ${visible} and p.estado not in ('presupuesto', 'nuevo', 'cancelado', 'devuelto')
          and p.fecha >= ($2::date)::timestamp at time zone 'America/Argentina/Buenos_Aires'
          and p.fecha < ($3::date + 1)::timestamp at time zone 'America/Argentina/Buenos_Aires'
          and ($4 = 0 or p.canal_id = $4)

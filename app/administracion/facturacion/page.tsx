@@ -1,6 +1,9 @@
 // Facturación: los comprobantes emitidos (facturas y notas de crédito) con su
 // estado en ARCA, filtros y reintento de los rechazados o con error.
 
+import { puedeVerTodo } from "@/lib/ver-todo";
+import { una } from "@/lib/erp/base";
+import { formatear } from "@/lib/moneda";
 import { BotonTarea } from "@/app/componentes/TareasFondo";
 import Link from "next/link";
 import RangoFechas from "@/app/componentes/RangoFechas";
@@ -29,7 +32,15 @@ export default async function Facturacion({ searchParams }: { searchParams: Prom
   const emisor = rs.razones.find((x) => x.es_principal) ?? null;
 
   const { q } = filtrosFacturacion(sp);
-  const vista = await paginaDeVista(LISTA_FACTURACION, { org: s.org.id, moneda: s.moneda }, sp);
+  const ctx = { org: s.org.id, moneda: s.moneda };
+  const vista = await paginaDeVista(LISTA_FACTURACION, ctx, sp);
+  // Con «Ver todo»: lo autorizado de lo que se está mirando, con factura de ARCA y sin factura, por separado.
+  const ve = puedeVerTodo(s);
+  const base = ve ? await LISTA_FACTURACION.consulta!(ctx, sp) : null;
+  const totales = base ? await una<{ fiscal: number; sin: number }>(`
+    select coalesce(sum(case when c.tipo_cbte in (3, 8, 13) then -c.importe_total else c.importe_total end) filter (where not c.interno), 0)::float fiscal,
+           coalesce(sum(case when c.tipo_cbte in (3, 8, 13) then -c.importe_total else c.importe_total end) filter (where c.interno), 0)::float sin
+      from ${base.desde} where ${base.donde} and c.estado = 'autorizado'`, base.valores) : null;
   const volver = url("/administracion/facturacion", { estado: sp.estado, tipo: sp.tipo, desde: sp.desde, hasta: sp.hasta, q: sp.q, rs: rs.multi ? (rs.id ?? "todas") : null });
   const hayFiltro = !!(sp.estado || sp.tipo || sp.desde || sp.hasta || q || rs.id);
 
@@ -64,6 +75,7 @@ export default async function Facturacion({ searchParams }: { searchParams: Prom
           <select name="tipo" defaultValue={sp.tipo ?? ""} className={CAMPO}>
             <option value="">Todos</option>
             {Object.entries(TIPOS_CBTE).map(([k, v]) => <option key={k} value={k}>{v.nombre}</option>)}
+            {ve && <option value="sin">Sin factura</option>}
           </select></label>
         <div><span className={ETIQUETA}>Fechas</span><RangoFechas desde={sp.desde ?? ""} hasta={sp.hasta ?? ""} vacio="Todas las fechas" etiqueta="" /></div>
         <label className="flex-1 min-w-48"><span className={ETIQUETA}>Buscar</span>
@@ -72,7 +84,16 @@ export default async function Facturacion({ searchParams }: { searchParams: Prom
         {hayFiltro && <Link href="/administracion/facturacion" className={SUAVE}>Limpiar</Link>}
       </form>
 
-      <div className="flex justify-end mb-2">{vista.selector}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <p className="text-xs flex flex-wrap gap-x-4">
+          {totales && <>
+            <span>Con factura ARCA: <b className="tabular-nums">{formatear(totales.fiscal, "ARS")}</b></span>
+            <span>Sin factura: <b className="tabular-nums">{formatear(totales.sin, "ARS")}</b></span>
+            <span>Total: <b className="tabular-nums">{formatear(totales.fiscal + totales.sin, "ARS")}</b></span>
+          </>}
+        </p>
+        {vista.selector}
+      </div>
       <TablaVista lista={LISTA_FACTURACION} campos={vista.campos} filas={vista.filas} total={vista.total} ctx={{ moneda: s.moneda, sp }}
         vacio={hayFiltro ? "Nada con esos filtros." : "Todavía no hay comprobantes."}
         acciones={(c) => (

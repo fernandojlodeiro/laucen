@@ -2,6 +2,7 @@
 // (RG 4892). Hecho con pdf-lib (sin navegador): sirve para bajarlo,
 // mandarlo por mail o subirlo a Mercado Libre.
 
+import { nombreInterno } from "@/lib/arca/nombre";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import bwipjs from "bwip-js/node";
 import sharp from "sharp";
@@ -40,13 +41,13 @@ async function logoDe(doc: PDFDocument, org: string, delEmisor: string | null): 
 export async function pdfComprobante(org: string, id: number): Promise<Uint8Array> {
   const c = await una<{ tipo_cbte: number; punto_venta: number; numero: string; fecha: string; doc_tipo: number; doc_nro: string; receptor_nombre: string | null;
     receptor_condicion_iva: number | null; receptor_domicilio: string | null; importe_total: string; importe_neto: string; importe_iva: string;
-    iva_detalle: { pct: number; base: number; importe: number }[]; cae: string | null; cae_vto: string | null; estado: string; pedido_id: string | null; ambiente: string; emisor_id: string | null; leyenda: string | null;
-    asociado: { tipo: number; punto_venta: number; numero: number; fecha: string } | null }>(`
+    iva_detalle: { pct: number; base: number; importe: number }[]; cae: string | null; cae_vto: string | null; estado: string; pedido_id: string | null; ambiente: string; emisor_id: string | null; leyenda: string | null; interno: boolean;
+    asociado: { tipo: number; punto_venta: number; numero: number; fecha: string; interno?: boolean; pedido_id?: number } | null }>(`
     select tipo_cbte, punto_venta, numero, to_char(fecha, 'YYYY-MM-DD') fecha, doc_tipo, doc_nro, receptor_nombre, receptor_condicion_iva,
-           receptor_domicilio, importe_total, importe_neto, importe_iva, iva_detalle, cae, to_char(cae_vto, 'YYYY-MM-DD') cae_vto, estado, leyenda,
+           receptor_domicilio, importe_total, importe_neto, importe_iva, iva_detalle, cae, to_char(cae_vto, 'YYYY-MM-DD') cae_vto, estado, leyenda, interno,
            pedido_id, ambiente, emisor_id,
            -- La factura que anula una nota de crédito: la de Laucen o una de afuera (asociado_externo).
-           coalesce((select jsonb_build_object('tipo', a.tipo_cbte, 'punto_venta', a.punto_venta, 'numero', a.numero, 'fecha', to_char(a.fecha, 'YYYY-MM-DD'))
+           coalesce((select jsonb_build_object('tipo', a.tipo_cbte, 'punto_venta', a.punto_venta, 'numero', a.numero, 'fecha', to_char(a.fecha, 'YYYY-MM-DD'), 'interno', a.interno, 'pedido_id', a.pedido_id)
                        from comprobante a where a.id = comprobante.comprobante_asociado_id), asociado_externo) asociado
       from comprobante where id = $1 and organizacion_id = $2`, [id, org]);
   if (!c) throw new ErrorErp("El comprobante no existe.");
@@ -71,9 +72,12 @@ export async function pdfComprobante(org: string, id: number): Promise<Uint8Arra
   // Encabezado: emisor a la izquierda, tipo/número a la derecha, letra en el medio.
   pagina.drawRectangle({ x: 30, y: 700, width: 535, height: 112, borderWidth: 1, borderColor: rgb(0, 0, 0) });
   pagina.drawLine({ start: { x: 297, y: 700 }, end: { x: 297, y: 772 }, thickness: 1 });
-  pagina.drawRectangle({ x: 277, y: 772, width: 40, height: 40, borderWidth: 1, borderColor: rgb(0, 0, 0), color: rgb(1, 1, 1) });
-  texto(pagina, tipo.letra, 289, 785, 24, fb);
-  texto(pagina, `COD. ${String(c.tipo_cbte).padStart(3, "0")}`, 283, 775, 6, f);
+  // Un comprobante interno («Pedido FC / NC») va sin letra, sin punto de venta, sin CAE y sin QR: no es una factura.
+  if (!c.interno) {
+    pagina.drawRectangle({ x: 277, y: 772, width: 40, height: 40, borderWidth: 1, borderColor: rgb(0, 0, 0), color: rgb(1, 1, 1) });
+    texto(pagina, tipo.letra, 289, 785, 24, fb);
+    texto(pagina, `COD. ${String(c.tipo_cbte).padStart(3, "0")}`, 283, 775, 6, f);
+  }
   // Con logo (el de la razón social o el de Configuración → Empresa), va arriba
   // a la izquierda y los datos del emisor bajan un poco y se aprietan.
   const logo = await logoDe(doc, org, e.logo);
@@ -91,10 +95,15 @@ export async function pdfComprobante(org: string, id: number): Promise<Uint8Arra
   texto(pagina, `CUIT: ${cuitConGuiones(e.cuit)}`, 40, y0[3], 8);
   if (e.iibb) texto(pagina, `Ingresos Brutos: ${e.iibb}`, 40, y0[4], 8);
   if (e.inicio_actividades) texto(pagina, `Inicio de actividades: ${fecha(e.inicio_actividades)}`, 40, y0[5], 8);
-  texto(pagina, tipo.nombre.toUpperCase(), 330, 790, 13, fb);
-  texto(pagina, `Punto de venta: ${String(c.punto_venta).padStart(5, "0")}   Comp. Nro: ${String(c.numero).padStart(8, "0")}`, 330, 760, 9, fb);
+  if (c.interno) {
+    texto(pagina, nombreInterno(c), 330, 790, 14, fb);
+    texto(pagina, "Documento no válido como factura", 330, 760, 10, fb);
+  } else {
+    texto(pagina, tipo.nombre.toUpperCase(), 330, 790, 13, fb);
+    texto(pagina, `Punto de venta: ${String(c.punto_venta).padStart(5, "0")}   Comp. Nro: ${String(c.numero).padStart(8, "0")}`, 330, 760, 9, fb);
+  }
   texto(pagina, `Fecha de emisión: ${fecha(c.fecha)}`, 330, 746, 9);
-  if (c.ambiente !== "produccion") texto(pagina, "HOMOLOGACIÓN - SIN VALIDEZ FISCAL", 330, 716, 8, fb, rgb(0.75, 0.1, 0.1));
+  if (!c.interno && c.ambiente !== "produccion") texto(pagina, "HOMOLOGACIÓN - SIN VALIDEZ FISCAL", 330, 716, 8, fb, rgb(0.75, 0.1, 0.1));
 
   // Receptor.
   pagina.drawRectangle({ x: 30, y: 640, width: 535, height: 54, borderWidth: 1, borderColor: rgb(0, 0, 0) });
@@ -106,7 +115,7 @@ export async function pdfComprobante(org: string, id: number): Promise<Uint8Arra
   if (c.pedido_id) derecha(pagina, `Pedido ${c.pedido_id}`, 555, 662, 8);
   if (c.asociado && tipo.nc) {
     const a = c.asociado;
-    derecha(pagina, `Comprobante asociado: ${TIPOS_CBTE[a.tipo]?.nombre ?? "Factura"} ${String(a.punto_venta).padStart(5, "0")}-${String(a.numero).padStart(8, "0")}${a.fecha ? ` del ${fecha(a.fecha)}` : ""}`, 555, 648, 8);
+    derecha(pagina, `Comprobante asociado: ${a.interno ? nombreInterno({ tipo_cbte: a.tipo, numero: a.numero, pedido_id: a.pedido_id }) : `${TIPOS_CBTE[a.tipo]?.nombre ?? "Factura"} ${String(a.punto_venta).padStart(5, "0")}-${String(a.numero).padStart(8, "0")}`}${a.fecha ? ` del ${fecha(a.fecha)}` : ""}`, 555, 648, 8);
   }
 
   // Detalle.
@@ -158,6 +167,11 @@ export async function pdfComprobante(org: string, id: number): Promise<Uint8Arra
     yt -= 13;
   }
   derecha(pagina, `TOTAL: ${pesos(Number(c.importe_total))}`, 559, yt - 4, 12, fb);
+
+  if (c.interno) {
+    texto(pagina, "Documento no válido como factura", 36, 60, 11, fb);
+    return doc.save();
+  }
 
   // CAE y QR.
   const qrDatos = {

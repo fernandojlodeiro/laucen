@@ -14,6 +14,7 @@
 // directas + indirectas, según la config). Las ventas totales del producto
 // (todos los canales) se muestran al lado, sin mezclarlas.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { consulta } from "@/lib/erp/base";
 import { configPublicidad, type ConfigPublicidad } from "@/lib/publicidad/config";
 import { hoyAr } from "@/lib/publicidad/lectura";
@@ -139,9 +140,10 @@ export async function veredictos(org: string, cfgDada?: ConfigPublicidad): Promi
   const ids = [...new Set(filas.map((f) => f.producto_id).filter(Boolean))];
   const totales = new Map<number, number>();
   if (ids.length) {
+    const visible = sqlVentaVisible(await verTodo(), "p.id");
     for (const t of await consulta<{ producto_id: string; uds: string }>(`
       select v.producto_id, sum(l.cantidad) uds from pedido_linea l join pedido p on p.id = l.pedido_id join variacion v on v.id = l.variacion_id
-       where p.organizacion_id = $1 and p.fecha >= $2::date and p.estado not in ('presupuesto', 'nuevo', 'cancelado', 'devuelto') and v.producto_id = any($3::bigint[])
+       where p.organizacion_id = $1 and ${visible} and p.fecha >= $2::date and p.estado not in ('presupuesto', 'nuevo', 'cancelado', 'devuelto') and v.producto_id = any($3::bigint[])
        group by v.producto_id`, [org, desde, ids])) totales.set(Number(t.producto_id), Number(t.uds));
   }
 

@@ -3,6 +3,7 @@
 // Reintentar un comprobante rechazado o con error (lo vuelve a mandar a ARCA),
 // y subir facturas a la venta de Mercado Libre (por la cola).
 
+import { puedeVerTodo, sqlComprobanteVisible } from "@/lib/ver-todo";
 import { deFondo } from "@/lib/tareas-fondo";
 import { revalidatePath } from "next/cache";
 import { entrarErp } from "@/app/componentes/erp";
@@ -24,7 +25,7 @@ export async function accionReintentar(fd: FormData) {
   const volver = volverDe(fd);
   await intentar(volver, async () => {
     const cid = id(fd);
-    const c = await una<{ estado: string }>("select estado from comprobante where id = $1 and organizacion_id = $2", [cid, s.org.id]);
+    const c = await una<{ estado: string }>(`select estado from comprobante cb where id = $1 and organizacion_id = $2 and ${sqlComprobanteVisible(puedeVerTodo(s))}`, [cid, s.org.id]);
     if (!c) throw new ErrorErp("El comprobante no existe.");
     if (c.estado === "autorizado") return "Ya estaba autorizado.";
     const r = await emitir(s.org.id, cid);

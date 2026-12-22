@@ -12,6 +12,7 @@
 // Lo que no se puede hacer se anota en asistente_pendiente para que el
 // superadministrador lo mande a programar.
 
+import { verTodo } from "@/lib/ver-todo";
 import type Anthropic from "@anthropic-ai/sdk";
 import { consultarSql, ensayarCambio, hacerCambio } from "./sql";
 import { consulta, una, ErrorErp, motivoErp } from "@/lib/erp/base";
@@ -58,19 +59,23 @@ const facturar: Accion = {
   },
   async preparar(e, { org }) {
     const pedidos = ids(e.pedido_ids);
-    const filas = await consulta<{ id: number; cliente: string | null; total: number; estado: string; facturado: boolean }>(`
-      select p.id::int, coalesce(cl.razon_social, cl.nombre) cliente, p.total_ars::float total, p.estado,
+    const ve = await verTodo();
+    const filas = await consulta<{ id: number; cliente: string | null; total: number; estado: string; facturado: boolean; aparte: boolean }>(`
+      select p.id::int, coalesce(cl.razon_social, cl.nombre) cliente, p.total_ars::float total, p.estado, p.sin_factura aparte,
              exists (select 1 from comprobante c where c.pedido_id = p.id and c.estado = 'autorizado') facturado
         from pedido p left join cliente cl on cl.id = p.cliente_id
        where p.organizacion_id = $1 and p.id = any($2::bigint[]) order by p.id`, [org, pedidos]);
     const faltan = pedidos.filter((n) => !filas.some((f) => f.id === n));
-    const ya = filas.filter((f) => f.facturado);
-    const van = filas.filter((f) => !f.facturado && !["cancelado", "devuelto"].includes(f.estado));
+    // Sin «Ver todo», un pedido sin factura no se factura desde acá (ni se dice por qué).
+    const fuera = filas.filter((f) => !ve && f.aparte);
+    const ya = filas.filter((f) => f.facturado && !fuera.includes(f));
+    const van = filas.filter((f) => !f.facturado && !fuera.includes(f) && !["cancelado", "devuelto"].includes(f.estado));
     if (!van.length) throw new ErrorErp(`Ninguno se puede facturar${ya.length ? ` (ya facturados: ${ya.map((f) => f.id).join(", ")})` : ""}${faltan.length ? ` (no existen: ${faltan.join(", ")})` : ""}.`);
     const total = van.reduce((s, f) => s + f.total, 0);
     const detalle = van.map((f) => `Pedido ${f.id} — ${f.cliente ?? "Consumidor final"} — ${pesos(f.total)}`);
     if (ya.length) detalle.push(`No van (ya tienen factura): ${ya.map((f) => f.id).join(", ")}`);
     if (faltan.length) detalle.push(`No existen: ${faltan.join(", ")}`);
+    if (fuera.length) detalle.push(`No van: ${fuera.map((f) => f.id).join(", ")}`);
     return { resumen: `Facturar ${van.length} pedido${van.length === 1 ? "" : "s"} por ${pesos(total)} en total`, detalle, datos: { ids: van.map((f) => f.id) } };
   },
   async hacer(d, { org, usuarioId }) {

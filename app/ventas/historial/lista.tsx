@@ -2,6 +2,7 @@
 // ml_venta, con o sin pedido; el resto desde los pedidos; lo anterior, del historial importado de Virtual Seller).
 // "Descargar Excel" con los mismos filtros.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { parametroBusqueda, sqlBusqueda, type CampoBusqueda } from "@/lib/busqueda";
 import { campoFecha, traducido, type Lista, type SP } from "@/lib/listas/tipos";
 
@@ -57,6 +58,7 @@ export const LISTA_HISTORIAL: Lista = {
     if (f.pedido === "sin") donde.push("e.pedido_id is null");
     if (/^\d{4}-\d{2}-\d{2}$/.test(f.desde)) donde.push(`e.fecha >= (${p(f.desde)}::date)::timestamp at time zone 'America/Argentina/Buenos_Aires'`);
     if (/^\d{4}-\d{2}-\d{2}$/.test(f.hasta)) donde.push(`e.fecha < (${p(f.hasta)}::date + 1)::timestamp at time zone 'America/Argentina/Buenos_Aires'`);
+    if (!(await verTodo())) donde.push(sqlVentaVisible(false, "e.pedido_id"));
     if (f.producto) donde.push(`va.producto_id = ${p(f.producto)}`);
     if (f.cliente) donde.push(`cl.id = ${p(f.cliente)}`);
     if (f.comprador) donde.push(`e.ml_comprador_id = ${p(f.comprador)}::bigint`);

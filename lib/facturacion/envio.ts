@@ -7,6 +7,7 @@
 //   plantilla «factura» de Meta con el botón para bajarlo (la crea Laucen la
 //   primera vez; hasta que Meta la aprueba, queda pendiente y se reintenta).
 
+import { nombreInterno } from "@/lib/arca/nombre";
 import { randomBytes } from "node:crypto";
 import { consulta, una, ErrorErp } from "@/lib/erp/base";
 import { TIPOS_CBTE } from "@/lib/arca/facturar";
@@ -51,13 +52,13 @@ export function plantillaFactura(base: string) {
 type Datos = {
   id: number; estado: string; tipo_cbte: number; punto_venta: number; numero: string | null; pedido_id: number | null; canal_tipo: string | null;
   cliente_id: number | null; nombre: string | null; nombre_pila: string | null; whatsapp: string | null; factura_por_whatsapp: boolean | null;
-  chat_reciente: boolean; corregida: boolean; wa_estado: string | null;
+  chat_reciente: boolean; corregida: boolean; wa_estado: string | null; interno: boolean;
 };
 
 async function datosDe(org: string, id: number): Promise<Datos | null> {
   return una<Datos>(`
     select cb.id::int, cb.estado, cb.tipo_cbte, cb.punto_venta, cb.numero::text, cb.pedido_id::int, ca.tipo canal_tipo, cl.id::int cliente_id,
-           cl.nombre, cl.nombre_pila, cl.whatsapp, cl.factura_por_whatsapp, cb.wa_estado,
+           cl.nombre, cl.nombre_pila, cl.whatsapp, cl.factura_por_whatsapp, cb.wa_estado, cb.interno,
            -- Nos escribió por WhatsApp por esta compra (desde una semana antes del pedido).
            exists (select 1 from chat ch join chat_mensaje m on m.chat_id = ch.id
                     where ch.cliente_id = cl.id and ch.canal = 'whatsapp' and m.direccion = 'entrante' and m.ts >= coalesce(p.creado_ts, cb.creado_ts) - interval '7 days') chat_reciente,
@@ -89,13 +90,13 @@ export async function enviarFacturaWhatsapp(org: string, id: number, o: { manual
   }
   const { enviarDocumento, enviarPlantilla, estadoPlantilla } = await import("@/lib/mensajes/meta");
   const cuenta = { token: cred.token, phoneNumberId: cred.phoneNumberId };
-  const nombreCbte = `${TIPOS_CBTE[d.tipo_cbte]?.nombre ?? "Factura"} ${numero(d.punto_venta, d.numero)}`;
+  const nombreCbte = d.interno ? nombreInterno(d) : `${TIPOS_CBTE[d.tipo_cbte]?.nombre ?? "Factura"} ${numero(d.punto_venta, d.numero)}`;
   const { token, url } = await enlaceFactura(org, id);
   const chat = await chatDe(org, "whatsapp", d.whatsapp);
   const saludo = (d.nombre_pila || d.nombre || "").split(/[ ,]/)[0] || "";
   let r;
   if (ventanaAbierta(chat.ultimoEntranteTs)) {
-    const texto = `${saludo ? `Hola ${saludo}, ` : "Hola, "}te mandamos la ${d.corregida ? "factura corregida" : "factura"} de tu compra (${nombreCbte}).`;
+    const texto = `${saludo ? `Hola ${saludo}, ` : "Hola, "}te mandamos ${d.interno ? "el comprobante" : d.corregida ? "la factura corregida" : "la factura"} de tu compra (${nombreCbte}).`;
     r = await enviarDocumento(cuenta, d.whatsapp, url, `${nombreCbte.replace(/\s+/g, "-")}.pdf`, texto);
   } else {
     // Fuera de las 24 h: sólo con la plantilla aprobada por Meta.
@@ -128,7 +129,7 @@ export async function enviarFacturaWhatsapp(org: string, id: number, o: { manual
     return r.motivo;
   }
   await anotar(org, id, "enviado", `A ${d.whatsapp}`, true);
-  await guardarMensaje({ org, chatId: chat.id, clase: "operador", texto: `📄 ${nombreCbte}${d.corregida ? " (corregida)" : ""}: ${url}`, wamid: r.wamid, estado: "enviado" }).catch(() => null);
+  await guardarMensaje({ org, chatId: chat.id, clase: "operador", texto: d.interno ? "📄 Comprobante de la compra" : `📄 ${nombreCbte}${d.corregida ? " (corregida)" : ""}: ${url}`, wamid: r.wamid, estado: "enviado" }).catch(() => null);
   return `${nombreCbte} enviada por WhatsApp a ${d.whatsapp}.`;
 }
 

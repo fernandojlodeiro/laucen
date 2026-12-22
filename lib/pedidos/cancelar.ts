@@ -19,6 +19,7 @@ import { anularOca, envioOcaDe } from "@/lib/oca/envios";
 import { anularAndreani, envioAndreaniDe } from "@/lib/andreani/envios";
 import { devolver } from "@/lib/tienda/pagos/payway";
 import { prepararNotaCredito, emitir } from "@/lib/arca/facturar";
+import { nombreComprobante } from "@/lib/arca/nombre";
 
 const fechaAr = (d: Date | string) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(d));
 
@@ -26,7 +27,8 @@ export type QueArrastra = {
   oca: { envioId: number; tracking: string | null; anulable: boolean } | null;
   andreani?: { envioId: number; tracking: string | null; anulable: boolean } | null;
   payway: { pagoId: number; idExterno: string; importe: number; mismoDia: boolean } | null;
-  factura: { id: number; texto: string } | null;
+  /** `interno`: un «Pedido FC» (sin factura). A quien no tiene «Ver todo» ni se le nombra (ver `factura`). */
+  factura: { id: number; texto: string; interno: boolean } | null;
 };
 
 /** Lo que va a pasar al cancelar (para mostrarlo en las preguntas). */
@@ -37,17 +39,16 @@ export async function queArrastraCancelar(org: string, pedidoId: number): Promis
     select id::int, id_externo, importe_ars, creado_ts from pago
      where organizacion_id = $1 and pedido_id = $2 and medio = 'payway' and estado = 'aprobado' and id_externo is not null
      order by id desc limit 1`, [org, pedidoId]);
-  const f = await una<{ id: number; tipo_cbte: number; punto_venta: number; numero: string | null }>(`
-    select cb.id::int, cb.tipo_cbte, cb.punto_venta, cb.numero::text from comprobante cb
+  const f = await una<{ id: number; tipo_cbte: number; punto_venta: number; numero: string | null; interno: boolean }>(`
+    select cb.id::int, cb.tipo_cbte, cb.punto_venta, cb.numero::text, cb.interno from comprobante cb
      where cb.organizacion_id = $1 and cb.pedido_id = $2 and cb.tipo_cbte in (1, 6, 11) and cb.estado = 'autorizado'
        and not exists (select 1 from comprobante nc where nc.comprobante_asociado_id = cb.id and nc.estado in ('autorizado', 'pendiente', 'error'))
      order by cb.id desc limit 1`, [org, pedidoId]);
-  const letra = (t: number) => ({ 1: "A", 6: "B", 11: "C" } as Record<number, string>)[t] ?? "";
   return {
     oca: oca ? { envioId: oca.id, tracking: oca.tracking, anulable: oca.estado === "ready_to_ship" && !oca.datos.en_camino } : null,
     andreani: andreani ? { envioId: andreani.id, tracking: andreani.tracking, anulable: andreani.estado === "ready_to_ship" && !andreani.datos.en_camino } : null,
     payway: pw ? { pagoId: pw.id, idExterno: pw.id_externo, importe: Number(pw.importe_ars), mismoDia: fechaAr(pw.creado_ts) === fechaAr(new Date()) } : null,
-    factura: f ? { id: f.id, texto: `Factura ${letra(f.tipo_cbte)} ${String(f.punto_venta).padStart(5, "0")}-${String(f.numero ?? "").padStart(8, "0")}` } : null,
+    factura: f ? { id: f.id, texto: nombreComprobante({ ...f, pedido_id: pedidoId }), interno: f.interno } : null,
   };
 }
 
@@ -60,7 +61,7 @@ export function motivoNoCancelable(estado: string, q: Pick<QueArrastra, "oca" | 
 }
 
 /** Cancela el pedido y hace lo que arrastra. Devuelve qué se hizo y qué falló, en criollo. */
-export async function cancelarPedido(org: string, pedidoId: number, usuarioId: string, o: { notaCredito: boolean }): Promise<{ hecho: string[]; fallo: string[] }> {
+export async function cancelarPedido(org: string, pedidoId: number, usuarioId: string, o: { notaCredito: boolean; verTodo?: boolean }): Promise<{ hecho: string[]; fallo: string[] }> {
   const p = await una<{ estado: string }>("select estado from pedido where id = $1 and organizacion_id = $2", [pedidoId, org]);
   if (!p) throw new ErrorErp("El pedido no existe.");
   if (["cancelado", "devuelto", "entregado"].includes(p.estado)) throw new ErrorErp(`El pedido está ${p.estado}: no se cancela.`);
@@ -94,13 +95,16 @@ export async function cancelarPedido(org: string, pedidoId: number, usuarioId: s
     } catch (e) { fallo.push(`Payway: ${motivo(e)}`); }
   }
 
-  if (o.notaCredito && q.factura) {
+  // El «Pedido FC» se anula siempre (sale solo su «Pedido NC»); a quien no tiene «Ver todo» no se le cuenta.
+  if (q.factura && (o.notaCredito || q.factura.interno)) {
+    const callar = q.factura.interno && o.verTodo === false;
     try {
       const nc = await prepararNotaCredito(org, q.factura.id, usuarioId);
       const r = await emitir(org, nc);
-      if (r.estado === "autorizado") hecho.push(`nota de crédito de la ${q.factura.texto} emitida`);
+      if (callar) { /* sin indicios */ }
+      else if (r.estado === "autorizado") hecho.push(q.factura.interno ? `nota de crédito del ${q.factura.texto} emitida` : `nota de crédito de la ${q.factura.texto} emitida`);
       else fallo.push(`Nota de crédito: ${r.mensaje}`);
-    } catch (e) { fallo.push(`Nota de crédito: ${motivo(e)}`); }
+    } catch (e) { if (!callar) fallo.push(`Nota de crédito: ${motivo(e)}`); }
   }
   return { hecho, fallo };
 }

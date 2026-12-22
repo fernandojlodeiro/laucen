@@ -14,14 +14,15 @@ export type DatosCliente = {
   email: string | null; telefono: string | null; telefono_aclaracion: string | null; whatsapp: string | null;
   factura_por_whatsapp: boolean; factura_por_mail: boolean; lista_precios_id: number | null; notas: string | null;
   cuenta_corriente: boolean; limite_cc: string | null; acceso_mayorista: string | null;
+  no_facturar?: boolean;
 };
 
 export const AYUDA_LISTA = "Por defecto: la del canal por donde entra cada pedido (tienda web, Mercado Libre, mostrador…) y, si el canal no tiene, la lista por defecto. Para mayoristas, elegí su lista.";
 
 const AYUDA = "block text-[10px] text-[#5C6B76] mt-0.5";
 
-export default function CamposCliente({ c, listas, puedeCc }: {
-  c?: DatosCliente; listas: { id: number; nombre: string; estado: string }[]; puedeCc: boolean;
+export default function CamposCliente({ c, listas, puedeCc, verTodo }: {
+  c?: DatosCliente; listas: { id: number; nombre: string; estado: string }[]; puedeCc: boolean; verTodo?: boolean;
 }) {
   return (
     <>
@@ -69,6 +70,14 @@ export default function CamposCliente({ c, listas, puedeCc }: {
         <label className="flex items-center gap-1.5"><input type="checkbox" name="factura_por_whatsapp" defaultChecked={c?.factura_por_whatsapp ?? true} className="h-4 w-4" /> Enviarle la factura por WhatsApp</label>
         <label className="flex items-center gap-1.5"><input type="checkbox" name="factura_por_mail" defaultChecked={c?.factura_por_mail ?? true} className="h-4 w-4" /> Enviarle la factura por mail</label>
       </div>
+
+      {verTodo && (
+        <label className="sm:col-span-3 flex items-center gap-1.5 text-xs">
+          <input type="hidden" name="con_nf" value="1" />
+          <input type="checkbox" name="no_facturar" defaultChecked={c?.no_facturar ?? false} className="h-4 w-4" />
+          No facturarle
+        </label>
+      )}
 
       <label><span className={ETIQUETA}>Lista de precios</span>
         <select name="lista_precios_id" defaultValue={c?.lista_precios_id ?? ""} className={`${CAMPO} w-full`}>

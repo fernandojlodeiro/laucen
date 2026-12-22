@@ -10,6 +10,8 @@ import { cambiarEstado } from "@/lib/pedidos";
 import { entregarYCobrar } from "@/lib/tienda/pagos/confirmar";
 import { prepararFactura, emitir } from "@/lib/arca/facturar";
 import { encolar } from "@/lib/mercadolibre/cola";
+import { nombreComprobante } from "@/lib/arca/nombre";
+import { verTodo } from "@/lib/ver-todo";
 
 export async function clientePresenteRetira(org: string, pedidoId: number, quien: string, medio: string | null): Promise<{ hecho: string[]; fallo: string[] }> {
   const p = await una<{ estado: string; estado_pago: string }>("select estado, estado_pago from pedido where id = $1 and organizacion_id = $2", [pedidoId, org]);
@@ -34,9 +36,10 @@ export async function clientePresenteRetira(org: string, pedidoId: number, quien
     const id = await prepararFactura(org, pedidoId, quien);
     const r = await emitir(org, id);
     if (r.estado === "autorizado") {
-      const n = await una<{ texto: string }>(`select (case tipo_cbte when 1 then 'Factura A ' when 6 then 'Factura B ' else 'Factura C ' end)
-        || lpad(punto_venta::text, 5, '0') || '-' || lpad(numero::text, 8, '0') texto from comprobante where id = $1`, [id]);
-      hecho.push(`${n?.texto ?? "factura"} emitida`);
+      const n = await una<{ tipo_cbte: number; punto_venta: number; numero: string; interno: boolean; pedido_id: number }>(
+        "select tipo_cbte, punto_venta, numero::text, interno, pedido_id::int from comprobante where id = $1", [id]);
+      // Un «Pedido FC» sólo se le nombra a quien tiene «Ver todo».
+      if (!n?.interno || (await verTodo())) hecho.push(`${n ? nombreComprobante(n) : "factura"} ${n?.interno ? "emitido" : "emitida"}`);
     } else fallo.push(`Factura: ${r.mensaje}`);
   } catch (e) {
     fallo.push(`Factura: ${e instanceof Error ? e.message : String(e)}`);

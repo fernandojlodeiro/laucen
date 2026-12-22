@@ -1,5 +1,6 @@
 "use server";
 
+import { puedeVerTodo } from "@/lib/ver-todo";
 import { normalizarCuit } from "@/lib/clientes";
 import { cuitCierra, CUIT_NO_CIERRA } from "@/lib/cuit-verificador";
 
@@ -62,7 +63,7 @@ function whatsappDe(fd: FormData): string | null {
 
 /** Todos los datos del formulario del cliente (CamposCliente: alta y ficha), validados. La razón social
  *  es también su nombre en las listas (Fer, 22/10: la factura sale con ése). */
-async function datosDe(fd: FormData, org: string, permisos: Parameters<typeof tienePermiso>[0]) {
+async function datosDe(fd: FormData, org: string, permisos: Parameters<typeof tienePermiso>[0], verTodo: boolean) {
   const razon = texto(fd, "razon_social");
   if (!razon) throw new ErrorErp("El cliente necesita una razón social.");
   const lista = id(fd, "lista_precios_id") || null;
@@ -73,6 +74,8 @@ async function datosDe(fd: FormData, org: string, permisos: Parameters<typeof ti
   if (conCc && !tienePermiso(permisos, "cc_asignar")) throw new ErrorErp("No tenés permiso para cambiar la cuenta corriente ni el límite de crédito.");
   const limite = conCc ? leerNumero(fd.get("limite_cc")) : null;
   if (limite != null && limite < 0) throw new ErrorErp("El límite de crédito no puede ser negativo.");
+  // «No facturarle» (orden #1235): sólo lo manda el formulario de quien tiene «Ver todo».
+  const noFacturar = verTodo && fd.get("con_nf") === "1" ? fd.get("no_facturar") === "on" : null;
   const dni = dniDe(fd);
   // La condición de IVA es obligatoria, y salvo consumidor final va con CUIT (Fer, 22/10).
   const iva = condicionIva(fd);
@@ -89,22 +92,23 @@ async function datosDe(fd: FormData, org: string, permisos: Parameters<typeof ti
     acceso_mayorista: fd.get("acceso_mayorista") === "solicitado" || fd.get("acceso_mayorista") === "habilitado" ? String(fd.get("acceso_mayorista")) : null,
     // La ficha manda la casilla de cuenta corriente y el límite (con_cc) sólo a quien tiene «cc_asignar»; sin ella, quedan como estaban.
     cuenta_corriente: conCc ? fd.get("cuenta_corriente") === "on" : null, limite_cc: conCc ? limite : null,
+    no_facturar: noFacturar,
   };
 }
 
 export async function accionCrearCliente(fd: FormData) {
   const s = await entrarErp("clientes_ver");
   await intentar(LISTADO, async () => {
-    const d = await datosDe(fd, s.org.id, s.permisos);
+    const d = await datosDe(fd, s.org.id, s.permisos, puedeVerTodo(s));
     const r = await una<{ id: number }>(`
       insert into cliente (organizacion_id, nombre, razon_social, tipo, apellido, nombre_pila, apodo_ml, cuit, documento_tipo, documento_numero,
                            condicion_iva, email, telefono, telefono_aclaracion, whatsapp, factura_por_whatsapp, factura_por_mail,
-                           lista_precios_id, notas, cuenta_corriente, limite_cc, acceso_mayorista, acceso_mayorista_ts)
+                           lista_precios_id, notas, cuenta_corriente, limite_cc, acceso_mayorista, acceso_mayorista_ts, no_facturar)
       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, coalesce($20, false), $21, $22,
-              case when $22::text is null then null else now() end) returning id::int`,
+              case when $22::text is null then null else now() end, coalesce($23, false)) returning id::int`,
       [s.org.id, d.nombre, d.razon_social, d.tipo, d.apellido, d.nombre_pila, d.apodo_ml, d.cuit, d.documento_tipo, d.documento_numero,
         d.condicion_iva, d.email, d.telefono, d.telefono_aclaracion, d.whatsapp, d.factura_por_whatsapp, d.factura_por_mail,
-        d.lista_precios_id, d.notas, d.cuenta_corriente, d.limite_cc, d.acceso_mayorista]);
+        d.lista_precios_id, d.notas, d.cuenta_corriente, d.limite_cc, d.acceso_mayorista, d.no_facturar]);
     revalidatePath(LISTADO);
     return { ir: `${ficha(r!.id)}?ok=${encodeURIComponent("Cliente creado.")}` };
   });
@@ -114,7 +118,7 @@ export async function accionGuardarCliente(fd: FormData) {
   const s = await entrarErp("clientes_ver");
   const cid = id(fd);
   await intentar(ficha(cid), async () => {
-    const d = await datosDe(fd, s.org.id, s.permisos);
+    const d = await datosDe(fd, s.org.id, s.permisos, puedeVerTodo(s));
     const r = await consulta(`
       update cliente set nombre = $3, razon_social = $4, tipo = $5, apellido = $6, nombre_pila = $7, apodo_ml = $8, cuit = $9,
                          documento_tipo = $10, documento_numero = $11, condicion_iva = $12, email = $13, telefono = $14,
@@ -125,11 +129,12 @@ export async function accionGuardarCliente(fd: FormData) {
                          cuenta_corriente = coalesce($21, cuenta_corriente),
                          limite_cc = case when $21::boolean is null then limite_cc else $22::numeric end,
                          acceso_mayorista_ts = case when acceso_mayorista is distinct from $23 then (case when $23::text is null then null else now() end) else acceso_mayorista_ts end,
-                         acceso_mayorista = $23
+                         acceso_mayorista = $23,
+                         no_facturar = coalesce($24, no_facturar)
        where id = $2 and organizacion_id = $1 returning id`,
       [s.org.id, cid, d.nombre, d.razon_social, d.tipo, d.apellido, d.nombre_pila, d.apodo_ml, d.cuit, d.documento_tipo, d.documento_numero,
         d.condicion_iva, d.email, d.telefono, d.telefono_aclaracion, d.whatsapp, d.factura_por_whatsapp, d.factura_por_mail,
-        d.lista_precios_id, d.notas, d.cuenta_corriente, d.limite_cc, d.acceso_mayorista]);
+        d.lista_precios_id, d.notas, d.cuenta_corriente, d.limite_cc, d.acceso_mayorista, d.no_facturar]);
     if (!r.length) throw new ErrorErp("El cliente no existe.");
     revalidatePath(ficha(cid));
     return "Guardado.";

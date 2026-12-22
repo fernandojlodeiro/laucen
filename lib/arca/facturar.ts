@@ -14,6 +14,7 @@ import { consulta, una, enTransaccion, ErrorErp } from "@/lib/erp/base";
 import { pool } from "@/db";
 import type { Ambiente } from "@/lib/arca/credenciales";
 import { ultimoAutorizado, solicitarCae, consultarComprobante } from "@/lib/arca/wsfe";
+import { nombreInterno } from "@/lib/arca/nombre";
 import { exigirCarritoLibre, sqlCarritoEnEspera, sqlACobrar, MENSAJE_A_COBRAR_FACTURA } from "@/lib/pedidos";
 
 export type Emisor = {
@@ -123,8 +124,8 @@ export async function prepararFactura(org: string, pedidoId: number, usuarioId: 
     return ya[0].id; // pendiente o con error: se reintenta el mismo
   }
   const p = (await q<{ cliente_id: number | null; total_ars: string; estado: string; nombre: string | null; razon_social: string | null; cuit: string | null;
-    documento_tipo: string | null; documento_numero: string | null; condicion_iva: string | null; domicilio: string | null; a_cobrar: boolean; leyenda: string | null }>(`
-    select p.cliente_id::int, p.total_ars, p.estado, nullif(trim(p.factura_leyenda), '') leyenda, ${sqlACobrar("p")} a_cobrar, cl.nombre, cl.razon_social, cl.cuit, cl.documento_tipo, cl.documento_numero, cl.condicion_iva,
+    documento_tipo: string | null; documento_numero: string | null; condicion_iva: string | null; domicilio: string | null; a_cobrar: boolean; leyenda: string | null; sin_factura: boolean }>(`
+    select p.sin_factura, p.cliente_id::int, p.total_ars, p.estado, nullif(trim(p.factura_leyenda), '') leyenda, ${sqlACobrar("p")} a_cobrar, cl.nombre, cl.razon_social, cl.cuit, cl.documento_tipo, cl.documento_numero, cl.condicion_iva,
            (select concat_ws(', ', concat_ws(' ', d.calle, d.numero), d.localidad, d.provincia) from cliente_direccion d
              where d.cliente_id = cl.id order by (d.etiqueta = 'Fiscal') desc, d.principal desc, d.id limit 1) domicilio
       from pedido p left join cliente cl on cl.id = p.cliente_id where p.id = $1 and p.organizacion_id = $2`, [pedidoId, org]))[0];
@@ -135,16 +136,18 @@ export async function prepararFactura(org: string, pedidoId: number, usuarioId: 
   if (p.a_cobrar) throw new ErrorErp(MENSAJE_A_COBRAR_FACTURA);
   if (p.estado === "nuevo") throw new ErrorErp("Un pedido nuevo no se factura.");
 
-  // Tipo de comprobante y receptor.
+  // Tipo de comprobante y receptor. «Sin factura»: un comprobante interno («Pedido FC»), igual en todo menos en lo
+  // fiscal (sin letra, sin IVA y sin las exigencias de ARCA); numera por pedido y nunca sale a ARCA.
+  const interno = p.sin_factura;
   const condRec = p.condicion_iva ?? "consumidor_final";
-  const tipo = e.condicion_iva !== "responsable_inscripto" ? 11 : ["responsable_inscripto", "monotributo"].includes(condRec) ? 1 : 6;
+  const tipo = interno || e.condicion_iva !== "responsable_inscripto" ? 11 : ["responsable_inscripto", "monotributo"].includes(condRec) ? 1 : 6;
   const cuit = p.cuit?.replace(/\D/g, "");
   const dni = p.documento_numero?.replace(/\D/g, "");
   let docTipo = 99, docNro = "0";
   if (cuit?.length === 11) { docTipo = 80; docNro = cuit; }
   else if (dni && dni.length >= 7 && dni.length <= 8) { docTipo = 96; docNro = dni; }
   else if (dni?.length === 11) { docTipo = 80; docNro = dni; }
-  if (tipo === 1 && docTipo !== 80) throw new ErrorErp("Para una factura A el cliente necesita CUIT: corregilo en la ficha del cliente.");
+  if (!interno && tipo === 1 && docTipo !== 80) throw new ErrorErp("Para una factura A el cliente necesita CUIT: corregilo en la ficha del cliente.");
 
   // bonif: el % de descuento del carrito de la tienda (por la forma de pago, reglas, miércoles y sábados…), sacado del
   // precio antes de los descuentos que guardó el checkout. La factura lo muestra como bonificación, igual que el pedido
@@ -178,12 +181,14 @@ export async function prepararFactura(org: string, pedidoId: number, usuarioId: 
   const correr = async (cx: PoolClient) => {
     const cb = await cx.query<{ id: string }>(`
       insert into comprobante (organizacion_id, pedido_id, cliente_id, ambiente, tipo_cbte, punto_venta, doc_tipo, doc_nro, receptor_nombre,
-                               receptor_condicion_iva, receptor_domicilio, importe_total, importe_neto, importe_iva, iva_detalle, usuario_id, fecha, emisor_id, leyenda)
-      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16, (now() at time zone 'America/Argentina/Buenos_Aires')::date, $17, $18)
+                               receptor_condicion_iva, receptor_domicilio, importe_total, importe_neto, importe_iva, iva_detalle, usuario_id, fecha, emisor_id, leyenda,
+                               interno, numero)
+      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16, (now() at time zone 'America/Argentina/Buenos_Aires')::date, $17, $18,
+              $19, case when $19 then (select coalesce(max(numero), 0) + 1 from comprobante where pedido_id = $2 and tipo_cbte = $5 and interno) end)
       returning id`,
-      [org, pedidoId, p.cliente_id, e.ambiente, tipo, e.punto_venta, docTipo, docNro, p.razon_social ?? p.nombre ?? "Consumidor final",
+      [org, pedidoId, p.cliente_id, interno ? "interno" : e.ambiente, tipo, interno ? 0 : e.punto_venta, docTipo, docNro, p.razon_social ?? p.nombre ?? "Consumidor final",
         CONDICION_RECEPTOR[condRec] ?? 5, p.domicilio, t.total, conIva ? t.neto : t.total, conIva ? t.iva : 0,
-        JSON.stringify(conIva ? t.alicuotas.map((a) => ({ id: a.id, pct: a.pct, base: a.base, importe: a.importe })) : []), usuarioId, e.id, p.leyenda]);
+        JSON.stringify(conIva ? t.alicuotas.map((a) => ({ id: a.id, pct: a.pct, base: a.base, importe: a.importe })) : []), usuarioId, e.id, p.leyenda, interno]);
     const id = Number(cb.rows[0].id);
     for (const [i, l] of items.entries()) {
       await cx.query(`insert into comprobante_linea (organizacion_id, comprobante_id, variacion_id, descripcion, cantidad, precio_unit, iva_pct, neto, iva, total, orden, bonif_pct)
@@ -197,7 +202,7 @@ export async function prepararFactura(org: string, pedidoId: number, usuarioId: 
 
 /** Arma la nota de crédito total de una factura autorizada. */
 export async function prepararNotaCredito(org: string, facturaId: number, usuarioId: string | null): Promise<number> {
-  const f = await una<{ tipo_cbte: number; estado: string }>("select tipo_cbte, estado from comprobante where id = $1 and organizacion_id = $2", [facturaId, org]);
+  const f = await una<{ tipo_cbte: number; estado: string; interno: boolean; pedido_id: number | null }>("select tipo_cbte, estado, interno, pedido_id::int from comprobante where id = $1 and organizacion_id = $2", [facturaId, org]);
   if (!f) throw new ErrorErp("La factura no existe.");
   if (f.estado !== "autorizado" || ![1, 6, 11].includes(f.tipo_cbte)) throw new ErrorErp("Sólo se anula una factura autorizada.");
   const ya = await una("select 1 from comprobante where comprobante_asociado_id = $1 and estado in ('autorizado', 'pendiente', 'error')", [facturaId]);
@@ -207,9 +212,10 @@ export async function prepararNotaCredito(org: string, facturaId: number, usuari
     const r = await c.query<{ id: string }>(`
       insert into comprobante (organizacion_id, pedido_id, cliente_id, ambiente, tipo_cbte, punto_venta, doc_tipo, doc_nro, receptor_nombre,
                                receptor_condicion_iva, receptor_domicilio, importe_total, importe_neto, importe_iva, iva_detalle,
-                               comprobante_asociado_id, usuario_id, fecha, emisor_id, leyenda)
+                               comprobante_asociado_id, usuario_id, fecha, emisor_id, leyenda, interno, numero)
       select organizacion_id, pedido_id, cliente_id, ambiente, $3, punto_venta, doc_tipo, doc_nro, receptor_nombre, receptor_condicion_iva,
-             receptor_domicilio, importe_total, importe_neto, importe_iva, iva_detalle, id, $4, (now() at time zone 'America/Argentina/Buenos_Aires')::date, emisor_id, leyenda
+             receptor_domicilio, importe_total, importe_neto, importe_iva, iva_detalle, id, $4, (now() at time zone 'America/Argentina/Buenos_Aires')::date, emisor_id, leyenda, interno,
+             case when interno then (select coalesce(max(n.numero), 0) + 1 from comprobante n where n.pedido_id = comprobante.pedido_id and n.tipo_cbte = $3 and n.interno) end
         from comprobante where id = $1 and organizacion_id = $2 returning id`, [facturaId, org, tipoNc, usuarioId]);
     const id = Number(r.rows[0].id);
     await c.query(`insert into comprobante_linea (organizacion_id, comprobante_id, variacion_id, descripcion, cantidad, precio_unit, iva_pct, neto, iva, total, orden, bonif_pct)
@@ -242,11 +248,18 @@ export async function emitir(org: string, comprobanteId: number): Promise<{ esta
   const cb = await una<{ emisor_id: string | null; estado: string; ambiente: Ambiente; tipo_cbte: number; punto_venta: number; numero: string | null; fecha: string; concepto: number;
     doc_tipo: number; doc_nro: string; importe_total: string; importe_neto: string; importe_iva: string; iva_detalle: { id: number; base: number; importe: number }[];
     receptor_condicion_iva: number; asociado_id: string | null;
-    asociado_externo: { tipo: number; punto_venta: number; numero: number; fecha: string } | null }>(`
-    select emisor_id, estado, ambiente, tipo_cbte, punto_venta, numero, to_char(fecha, 'YYYY-MM-DD') fecha, concepto, doc_tipo, doc_nro, importe_total, importe_neto,
+    asociado_externo: { tipo: number; punto_venta: number; numero: number; fecha: string } | null; interno: boolean; pedido_id: number | null }>(`
+    select interno, pedido_id::int, emisor_id, estado, ambiente, tipo_cbte, punto_venta, numero, to_char(fecha, 'YYYY-MM-DD') fecha, concepto, doc_tipo, doc_nro, importe_total, importe_neto,
            importe_iva, iva_detalle, receptor_condicion_iva, comprobante_asociado_id asociado_id, asociado_externo
       from comprobante where id = $1 and organizacion_id = $2`, [comprobanteId, org]);
   if (!cb) throw new ErrorErp("El comprobante no existe.");
+  // Un comprobante interno («Pedido FC / NC») no va a ARCA: queda hecho acá. ESTO VA ANTES DE CUALQUIER COSA DE ARCA.
+  if (cb.interno) {
+    const r = await consulta("update comprobante set estado = 'autorizado', autorizado_ts = now(), observaciones = null where id = $1 and organizacion_id = $2 and estado <> 'autorizado' returning id", [comprobanteId, org]);
+    if (!r.length) return { estado: "autorizado", mensaje: "Ya estaba emitido." };
+    await alAutorizar(org, comprobanteId);
+    return { estado: "autorizado", mensaje: `Emitido: ${nombreInterno(cb)}.` };
+  }
   // La razón social que lo emite es la del comprobante (la de su canal al armarlo).
   const e = await emisorDe(org, cb.emisor_id ? Number(cb.emisor_id) : null);
   if (!e) throw new ErrorErp("Falta cargar los datos de facturación.");
@@ -369,7 +382,9 @@ export async function facturarPendientes(org: string, hastaMs: number): Promise<
       try {
         // Antes, lo que escribió el comprador y las notas (lib/facturacion/revision.ts): con duda, no se factura.
         const { revisarPedido } = await import("@/lib/facturacion/revision");
-        if ((await revisarPedido(org, pedido_id)).retenida) continue;
+        // Una venta sin factura no se revisa: no hay factura que corregir.
+        const sin = await una<{ s: boolean }>("select sin_factura s from pedido where id = $1", [pedido_id]);
+        if (!sin?.s && (await revisarPedido(org, pedido_id)).retenida) continue;
         const id = await prepararFactura(org, pedido_id, "sistema");
         const r = await emitir(org, id);
         if (r.estado === "autorizado") res.emitidos++; else res.errores.push(`pedido ${pedido_id}: ${r.mensaje}`);

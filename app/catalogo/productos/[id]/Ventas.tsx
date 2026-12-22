@@ -3,6 +3,7 @@
 // la más vieja. Sale de venta_estadistica: Mercado Libre, los pedidos de los otros canales y el historial importado de
 // Virtual Seller, sin las canceladas (lo mismo que usa Compras › Sugerencia de compra).
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import Link from "next/link";
 import { consulta, una } from "@/lib/erp/base";
 import { formatearNumero } from "@/lib/numeros";
@@ -13,8 +14,8 @@ import { SUAVE } from "@/app/botones";
 import { fechaHora } from "@/app/ventas/formato";
 
 /** Las ventas del producto (por sus variaciones; con el arreglo, la vista usa los índices de cada origen). */
-export const SQL_VENTAS_PRODUCTO = `from venta_estadistica e
-  where e.organizacion_id = $1 and e.variacion_id = any(array(select v.id from variacion v where v.producto_id = $2))
+export const sqlVentasProducto = (ve: boolean) => `from venta_estadistica e
+  where e.organizacion_id = $1 and ${sqlVentaVisible(ve, "e.pedido_id")} and e.variacion_id = any(array(select v.id from variacion v where v.producto_id = $2))
     and e.estado not in ('cancelled', 'cancelado', 'invalid')`;
 
 const PERIODOS = [
@@ -41,9 +42,10 @@ export default async function SeccionVentas({ org, productoId, sp, aqui }: {
     return `count(distinct ${COMPRA}) ${f} ${x.k}_v, coalesce(sum(e.cantidad) ${f}, 0)::int ${x.k}_u, coalesce(sum(e.total) ${f}, 0)::float8 ${x.k}_m`;
   }).join(", ");
   const { desde } = leerPagina(sp);
+  const ve = await verTodo();
   const [r, filas] = await Promise.all([
     una<Record<string, number> & { ultima: Date | null; primera: Date | null; renglones: number }>(
-      `select ${campos}, max(e.fecha) ultima, min(e.fecha) primera, count(*)::int renglones ${SQL_VENTAS_PRODUCTO}`, [org, productoId]),
+      `select ${campos}, max(e.fecha) ultima, min(e.fecha) primera, count(*)::int renglones ${sqlVentasProducto(ve)}`, [org, productoId]),
     conDetalle ? consulta<Fila>(`
       select e.fecha, coalesce(e.pedido_id, mv.pedido_id)::int pedido_id, e.order_id::text, e.pedido_vs, coalesce(ca.nombre, e.canal_nombre) canal, e.canal_id::int,
              cl.id::int cliente_id, coalesce(cl.nombre, mv.comprador, vh.cliente_nombre) cliente, e.cantidad::int, e.precio_unit::float8, e.total::float8
@@ -53,7 +55,7 @@ export default async function SeccionVentas({ org, productoId, sp, aqui }: {
         left join venta_historica vh on vh.id = e.venta_historica_id
         left join pedido pe on pe.id = coalesce(e.pedido_id, mv.pedido_id)
         left join cliente cl on cl.id = coalesce(e.cliente_id, pe.cliente_id)
-       where e.organizacion_id = $1 and e.variacion_id = any(array(select v.id from variacion v where v.producto_id = $2))
+       where e.organizacion_id = $1 and ${sqlVentaVisible(ve, "e.pedido_id")} and e.variacion_id = any(array(select v.id from variacion v where v.producto_id = $2))
          and e.estado not in ('cancelled', 'cancelado', 'invalid')
        order by e.fecha desc limit ${POR_PAGINA} offset ${desde}`, [org, productoId]) : Promise.resolve([] as Fila[]),
   ]);

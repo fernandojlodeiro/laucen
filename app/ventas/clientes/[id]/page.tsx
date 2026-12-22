@@ -1,6 +1,7 @@
 // Ficha de un cliente: datos (sobre todo los fiscales, que es lo que más se
 // corrige), direcciones, identidades por canal y sus pedidos.
 
+import { puedeVerTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { cuitLegible } from "@/lib/cuit";
 import { cuitCierra } from "@/lib/cuit-verificador";
 import { telefonoLegible } from "@/lib/telefono";
@@ -39,7 +40,7 @@ type Cliente = {
   razon_social: string | null; cuit: string | null; apodo_ml: string | null; telefono_aclaracion: string | null;
   whatsapp: string | null; whatsapp_confirmado_ts: Date | null; factura_por_whatsapp: boolean; factura_por_mail: boolean;
   nombre_pila: string | null; apellido: string | null; datos_externos: Record<string, Record<string, unknown>>;
-  cuenta_corriente: boolean; limite_cc: string | null; acceso_mayorista: string | null; acceso_mayorista_ts: Date | null;
+  cuenta_corriente: boolean; limite_cc: string | null; acceso_mayorista: string | null; acceso_mayorista_ts: Date | null; no_facturar: boolean;
 };
 type Direccion = {
   id: number; etiqueta: string | null; calle: string | null; numero: string | null; piso_depto: string | null; localidad: string | null;
@@ -64,7 +65,7 @@ export default async function FichaCliente({ params, searchParams }: { params: P
   const c = await una<Cliente>(`
     select id::int, nombre, tipo, email, telefono, documento_tipo, documento_numero, condicion_iva, lista_precios_id::int, notas, creado_ts,
            razon_social, cuit, apodo_ml, telefono_aclaracion, nombre_pila, apellido, datos_externos, cuenta_corriente, limite_cc,
-           whatsapp, whatsapp_confirmado_ts, factura_por_whatsapp, factura_por_mail, acceso_mayorista, acceso_mayorista_ts
+           whatsapp, whatsapp_confirmado_ts, factura_por_whatsapp, factura_por_mail, acceso_mayorista, acceso_mayorista_ts, no_facturar
       from cliente where id = $1 and organizacion_id = $2`, [cid, s.org.id]);
   if (!c) notFound();
   // La ficha abre en vista; ?editar=ficha la edita (?editar=<id> es el lápiz de una dirección).
@@ -72,6 +73,8 @@ export default async function FichaCliente({ params, searchParams }: { params: P
   const editar = Number(sp.editar) || 0;
   // Cuenta corriente (Fer, 7/10): habilitarla y su límite, sólo con el permiso «cc_asignar».
   const puedeCc = tienePermiso(s.permisos, "cc_asignar");
+  // «Ver todo» (orden #1235): sin él, las ventas sin factura no existen en la ficha.
+  const ve = puedeVerTodo(s);
   const cc = c.cuenta_corriente || c.limite_cc != null ? await situacionCc(s.org.id, cid) : null;
   const pesos = (n: number) => formatear(n, "ARS");
 
@@ -86,12 +89,12 @@ export default async function FichaCliente({ params, searchParams }: { params: P
     consulta<{ id: number; id_externo: string | null; fecha: Date; canal_id: number; canal: string; estado: EstadoPedido; total_ars: number; total_usd: number }>(`
       select p.id::int, p.canal_id::int, p.id_externo, p.fecha, ca.nombre canal, p.estado, p.total_ars::float, p.total_usd::float
         from pedido p join canal ca on ca.id = p.canal_id
-       where p.cliente_id = $1 and p.organizacion_id = $2 order by p.fecha desc, p.id desc`, [cid, s.org.id]),
+       where p.cliente_id = $1 and p.organizacion_id = $2 and ${sqlVentaVisible(ve, "p.id")} order by p.fecha desc, p.id desc`, [cid, s.org.id]),
     listasDePrecios(s.org.id),
   ]);
   // Sus ventas de todos los canales (vista venta_estadistica): las de ML se reconocen por su usuario de ML en cada cuenta,
   // así aparecen también las anteriores a Laucen (sin pedido).
-  const DE_SUS_VENTAS = `venta_estadistica e where e.organizacion_id = $2 and (e.cliente_id = $1 or exists (select 1 from cliente_identidad ci
+  const DE_SUS_VENTAS = `venta_estadistica e where e.organizacion_id = $2 and ${sqlVentaVisible(ve, "e.pedido_id")} and (e.cliente_id = $1 or exists (select 1 from cliente_identidad ci
       where ci.cliente_id = $1 and ci.canal_id = e.canal_id and ci.id_externo = e.ml_comprador_id::text))`;
   const [ventas, nVentas] = await Promise.all([
     consulta<{ fecha: Date; canal_id: number; canal: string; producto_id: number | null; sku: string | null; titulo: string | null; cantidad: number; total: number; estado: string; pedido_id: number | null; ml_venta_id: number | null }>(`
@@ -123,7 +126,7 @@ export default async function FichaCliente({ params, searchParams }: { params: P
       {editando ? (
         <form id="ficha" action={accionGuardarCliente} className={`${CAJA} grid grid-cols-1 sm:grid-cols-3 gap-3 items-start mb-4`}>
           <input type="hidden" name="id" value={cid} />
-          <CamposCliente c={c} listas={listas} puedeCc={puedeCc} />
+          <CamposCliente c={c} listas={listas} puedeCc={puedeCc} verTodo={ve} />
         </form>
       ) : (
         <div className={`${CAJA} grid grid-cols-1 sm:grid-cols-3 gap-3 items-start mb-4`}>
@@ -150,6 +153,11 @@ export default async function FichaCliente({ params, searchParams }: { params: P
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={c.factura_por_whatsapp} disabled readOnly className="h-4 w-4" /> Enviarle la factura por WhatsApp</label>
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={c.factura_por_mail} disabled readOnly className="h-4 w-4" /> Enviarle la factura por mail</label>
           </div>
+          {ve && (
+            <label className="sm:col-span-3 flex items-center gap-1.5 text-xs">
+              <input type="checkbox" checked={c.no_facturar} disabled readOnly className="h-4 w-4" /> No facturarle
+            </label>
+          )}
           <Dato etiqueta="Lista de precios" ayuda={AYUDA_LISTA}>
             {c.lista_precios_id ? listas.find((l) => l.id === c.lista_precios_id)?.nombre ?? null : "Por defecto"}
           </Dato>

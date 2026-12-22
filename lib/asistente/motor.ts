@@ -12,6 +12,7 @@
 // asistente que haga cosas»; prepara la acción y la persona la confirma con
 // un botón. Lo que no sabe hacer lo anota para el superadministrador.
 
+import { verTodo } from "@/lib/ver-todo";
 import { contextoDePantalla } from "@/lib/asistente/pantallas";
 import Anthropic from "@anthropic-ai/sdk";
 import { clienteClaude, hayClaude } from "@/lib/claude";
@@ -201,8 +202,8 @@ async function correr(nombre: string, entrada: Record<string, unknown>, q: Quien
       }
       case "ver_campos": return { texto: await camposDeLista(String(entrada.lista ?? ""), q.permisos, ctx), error: false };
       case "consultar_datos": return { texto: (await consultarLista(entrada as unknown as PedidoDatos, q.permisos, ctx)).slice(0, 60_000), error: false };
-      case "buscar_codigo": return { texto: await buscarCodigo(String(entrada.texto ?? "")), error: false };
-      case "leer_codigo": return { texto: await leerCodigo(String(entrada.archivo ?? ""), Number(entrada.desde) || 1, entrada.hasta ? Number(entrada.hasta) : undefined), error: false };
+      case "buscar_codigo": if (!(await verTodo())) return { texto: `No existe la herramienta ${nombre}.`, error: true }; return { texto: await buscarCodigo(String(entrada.texto ?? "")), error: false };
+      case "leer_codigo": if (!(await verTodo())) return { texto: `No existe la herramienta ${nombre}.`, error: true }; return { texto: await leerCodigo(String(entrada.archivo ?? ""), Number(entrada.desde) || 1, entrada.hasta ? Number(entrada.hasta) : undefined), error: false };
       default: return { texto: `No existe la herramienta ${nombre}.`, error: true };
     }
   } catch (e) {
@@ -220,9 +221,11 @@ export async function preguntar({ nombre, fuera, q, ruta, historia, pregunta, co
   const herramientas: Respuesta["herramientas"] = [];
   if (!hayClaude()) return { texto: "", herramientas, ...uso, error: "Falta la llave de Claude (ANTHROPIC_API_KEY)." };
 
-  const paginas = (await paginasDelManual()).filter((p) => puedeVer(p, q));
+  const ve = await verTodo();
+  const paginas = (await paginasDelManual()).filter((p) => (p.permiso === "ver_todo" ? ve : puedeVer(p, q)));
   const deAcciones = herramientasDeAcciones(q.permisos, q.superadmin);
-  const tools: Anthropic.Beta.BetaToolUnion[] = [...HERRAMIENTAS, ...deAcciones];
+  // Sin «Ver todo» no se lee el código: ahí se describe lo que para esa persona no existe.
+  const tools: Anthropic.Beta.BetaToolUnion[] = [...HERRAMIENTAS.filter((h) => ve || !h.name.endsWith("_codigo")), ...deAcciones];
   if (fuera) tools.push({ type: "web_search_20260209", name: "web_search", max_uses: 5, user_location: { type: "approximate", country: "AR", timezone: "America/Argentina/Buenos_Aires" } });
 
   const mensajes: Anthropic.Beta.BetaMessageParam[] = [

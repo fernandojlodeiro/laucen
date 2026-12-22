@@ -65,6 +65,8 @@ export const membresias = pgTable("membresias", {
   /** Superadministrador: tiene todos los permisos siempre, sin importar el
    *  rol. Sólo otro superadministrador lo nombra o se lo saca. */
   superadmin: boolean("superadmin").notNull().default(false),
+  /** «Ver todo»: permiso de la persona (no del rol); sólo lo da quien lo tiene (lib/ver-todo.ts). */
+  verTodo: boolean("ver_todo").notNull().default(false),
   invitadoPor: text("invitado_por"),
   creadaEl: timestamp("creada_el").notNull().defaultNow(),
 }, (t) => [

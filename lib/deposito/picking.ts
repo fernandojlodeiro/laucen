@@ -11,6 +11,7 @@
 // viejos que nacieron sin reserva reservan al armar el lote (reservar_pedido
 // es idempotente).
 
+import { verTodo, sqlFrenoCc } from "@/lib/ver-todo";
 import type { PoolClient } from "pg";
 import { consulta, una, enTransaccion, ErrorErp } from "@/lib/erp/base";
 import { cambiarEstado, exigirCarritoLibre, sqlCarritoEnEspera, sqlACobrar, sqlSinEsperarPago, sqlCcLibre } from "@/lib/pedidos";
@@ -103,9 +104,10 @@ export const esModoLote = (x: unknown): x is ModoLote => x === "recorrido" || x 
 
 export async function crearLote(org: string, depositoId: number, pedidoIds: number[], usuarioId: string, modo: ModoLote = "recorrido", cx?: PoolClient): Promise<number> {
   if (!pedidoIds.length) throw new ErrorErp("Elegí al menos un pedido.");
+  const ve = await verTodo();
   const correr = async (c: PoolClient) => {
     const ok = await c.query<{ id: string; estado: string; deposito_id: string | null; preparable: boolean; freno: string | null }>(`
-      select p.id, p.estado, ${SQL_DEPOSITO} deposito_id, ${SQL_PARA_PREPARAR} preparable, cc_motivo_freno(p.id) freno
+      select p.id, p.estado, ${SQL_DEPOSITO} deposito_id, ${SQL_PARA_PREPARAR} preparable, ${sqlFrenoCc(ve, "p.id")} freno
         from pedido p where p.organizacion_id = $1 and p.id = any($2::bigint[]) for update`, [org, pedidoIds]);
     if (ok.rowCount !== pedidoIds.length) throw new ErrorErp("Algún pedido no existe.");
     // Un carrito de ML al que todavía le puede llegar un ítem no se prepara.
@@ -539,7 +541,7 @@ export async function pedidoPorNumero(org: string, codigo: string): Promise<{ id
   if (!t) throw new ErrorErp("Escribí el número de pedido.");
   const n = leerCodigoPedido(t);
   const p = await una<{ id: number; cliente: string | null; estado: string; unidades: number; deposito_id: number | null; lote: number | null; preparable: boolean; full: boolean; freno: string | null }>(`
-    select p.id::int, cl.nombre cliente, p.estado, ${SQL_DEPOSITO}::int deposito_id, ${SQL_PARA_PREPARAR} preparable, cc_motivo_freno(p.id) freno,
+    select p.id::int, cl.nombre cliente, p.estado, ${SQL_DEPOSITO}::int deposito_id, ${SQL_PARA_PREPARAR} preparable, ${sqlFrenoCc(await verTodo(), "p.id")} freno,
            coalesce((select logistica from envio where pedido_id = p.id order by id desc limit 1), '') = 'fulfillment' "full",
            (select coalesce(sum(cantidad), 0)::int from pedido_linea where pedido_id = p.id and variacion_id is not null) unidades,
            (select pp.lote_id::int from picking_pedido pp join picking_lote l on l.id = pp.lote_id

@@ -6,6 +6,7 @@
 //
 // Por razón social: cada canal factura con su razón social (canal.emisor_id); sin una propia, la principal.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { consulta } from "@/lib/erp/base";
 import { hoyArgentina, rangoDeAtajo } from "@/lib/rango-fechas";
 
@@ -68,6 +69,7 @@ export async function ventasPorCanal(org: string, f: FiltroVentas): Promise<{ gr
   const nombre = f.por === "razon"
     ? "coalesce((select em.razon_social from emisor em where em.id = coalesce(ca.emisor_id, emisor_principal(e.organizacion_id))), 'Sin razón social')"
     : "coalesce(ca.nombre, e.canal_nombre, 'Sin canal')";
+  const visible = sqlVentaVisible(await verTodo(), "e.pedido_id");
   const filas = await consulta<{ periodo: string; clave: string; nombre: string; monto: number; pedidos: number; orden: number }>(`
     with v as (
       select to_char(date_trunc('${trunc}', e.fecha at time zone 'America/Argentina/Buenos_Aires'), 'YYYY-MM-DD') periodo,
@@ -76,7 +78,7 @@ export async function ventasPorCanal(org: string, f: FiltroVentas): Promise<{ gr
         from venta_estadistica e
         left join canal ca on ca.id = e.canal_id
         left join ml_venta mv on mv.id = e.ml_venta_id
-       where e.organizacion_id = $1 and e.estado not in ('cancelled', 'cancelado', 'invalid')
+       where e.organizacion_id = $1 and ${visible} and e.estado not in ('cancelled', 'cancelado', 'invalid')
          and e.fecha >= ($2::date)::timestamp at time zone 'America/Argentina/Buenos_Aires'
          and e.fecha < ($3::date + 1)::timestamp at time zone 'America/Argentina/Buenos_Aires')
     select periodo, clave, min(nombre) nombre, min(orden)::int orden, coalesce(sum(total), 0)::float8 monto, count(distinct compra)::int pedidos

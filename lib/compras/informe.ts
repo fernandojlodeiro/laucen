@@ -6,6 +6,7 @@
 //   ganancia = ventas − comisión y cargo fijo de ML − costo de lo vendido (al dólar de hoy: costo de reposición).
 //   No incluye el envío gratis que paga el vendedor ni la publicidad.
 
+import { verTodo, sqlVentaVisible } from "@/lib/ver-todo";
 import { consulta, una } from "@/lib/erp/base";
 
 export type ProductoImportado = {
@@ -46,6 +47,7 @@ export async function comprasParaInforme(org: string) {
 
 export async function productosImportados(org: string, compras: number[]): Promise<ProductoImportado[]> {
   if (!compras.length) return [];
+  const visible = sqlVentaVisible(await verTodo(), "e.pedido_id");
   return consulta<ProductoImportado>(`
     with tc as (select tc_del_dia($1, current_date)::float8 tc),
     lista as (select id from lista_precios where organizacion_id = $1
@@ -58,7 +60,7 @@ export async function productosImportados(org: string, compras: number[]): Promi
        where c.organizacion_id = $1 and c.id = any($2::bigint[]) and c.ingreso_ts is not null),
     v as (
       select l.id, e.fecha, case when e.variacion_id = l.variacion_id then e.cantidad else e.cantidad * k.cantidad end uds, e.total, coalesce(e.comision, 0) comision
-        from l join venta_estadistica e on e.organizacion_id = $1 and e.fecha >= l.ingreso_ts and e.estado not in ('cancelled', 'cancelado', 'invalid')
+        from l join venta_estadistica e on e.organizacion_id = $1 and ${visible} and e.fecha >= l.ingreso_ts and e.estado not in ('cancelled', 'cancelado', 'invalid')
         left join kit_componente k on k.variacion_kit_id = e.variacion_id and k.variacion_componente_id = l.variacion_id
        where e.variacion_id = l.variacion_id or k.variacion_componente_id is not null),
     a as (select v.*, sum(uds) over (partition by id order by fecha rows unbounded preceding) acum from v),

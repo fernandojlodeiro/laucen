@@ -20,7 +20,7 @@ resumen: Una línea: qué se hace ahí.
 
 - `rutas`: todas las páginas que cubre, tal cual la carpeta (con `[id]`), separadas por coma.
 - `permiso`: la clave de `lib/permisos.ts` que abre la pantalla; `fer` si es herramienta interna
-  (sólo la ve el dueño del sistema); `todos` si no pide permiso. El asistente sólo le muestra a cada persona las
+  (sólo la ve el dueño del sistema); `todos` si no pide permiso; `ver_todo` si es sólo para quien tiene «Ver todo». El asistente sólo le muestra a cada persona las
   páginas de los permisos que tiene.
 
 Secciones, en este orden (las que apliquen): `## Para qué sirve`, `## Cómo se llega`,
