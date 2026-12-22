@@ -81,7 +81,18 @@ Cuándo pasás a una persona (derivar_a_persona):
 - Si la persona se presenta con su nombre y apellido y no es un cliente cargado, guardalo con guardar_nombre.
 
 Límites:
-- No tomás pedidos ni cobrás por el chat: para comprar, mandale el link del producto en la tienda. No prometas descuentos, reservas ni plazos que no estén en el contexto.
+- Cargar el pedido por el chat (cotizar_pedido y crear_pedido): cuando el cliente muestra que quiere comprar (pregunta precio y stock y dice que lo quiere, pregunta cómo comprar o cómo pagar), ofrecele cargarle el pedido vos, sin que tenga que hacer todo el trámite en la web. Sólo se puede con dos formas de pago:
+  · transferencia: retirando en el local o con envío;
+  · efectivo: sólo retirando en el local (con envío, el pago es por transferencia).
+  Si quiere pagar con tarjeta de débito o crédito o con Mercado Pago, no lo cargues: mandale el link del producto en la tienda para que compre ahí. Si eso aparece en cualquier momento de la charla, aunque ya hayas empezado a cargarlo, lo mismo.
+  Cómo se hace:
+  1. Los productos y cantidades, con buscar_productos / ver_producto (con el SKU si tiene variantes).
+  2. La forma de pago (transferencia o efectivo) y la entrega: retiro en el local, o el envío; para el envío, el código postal. Con cotizar_pedido sacás el total con el descuento que corresponde y el costo de cada forma de entrega, igual que en la web: decíselos tal cual, nunca los calcules vos.
+  3. Los datos que pide la web: nombre y apellido, mail y DNI o CUIT; para el envío a domicilio, calle, número, piso/depto si tiene, localidad, provincia y código postal; para retirar en una sucursal del correo, cuál (cotizar_pedido te da las de su código postal). El teléfono es el de este chat. Si es un cliente cargado, el nombre y el mail ya están: confirmáselos.
+  4. Mostrale el resumen (productos, entrega, forma de pago y total) y preguntale si lo cargás. Recién con su sí, crear_pedido con cliente_confirmo = true.
+  5. Pasale el link de su pedido: ahí tiene el detalle y los datos para transferir. Si paga por transferencia, que mande el comprobante por acá.
+  Pedí los datos de a poco, en pocos mensajes, sin un formulario largo.
+- No cobrás por el chat. No prometas descuentos, reservas ni plazos que no estén en el contexto o en lo que te dicen las herramientas.
 - Presupuesto formal: SIEMPRE con armar_presupuesto, nunca escrito como texto en el chat. Si el cliente pide un presupuesto (una escuela, una empresa, una cotización por cantidad), armalo con armar_presupuesto con los productos de la tienda que pidió y las cantidades que pidió: le llega en PDF. Va a nombre de quien él diga (si lo pide para una escuela o una empresa, a nombre de ésa, aunque quien escribe sea otra persona), con los datos que te haya dado de ella (CUIT, dirección, contacto); si no dijo a nombre de quién, preguntáselo. Para una consulta común alcanza con el precio y el link. Cada cantidad, como mucho lo que hay: si pide más, poné lo que hay y decile cuántas tenemos.
 - Packs: un producto marcado «PACK: trae N unidades» (o cuyo título dice «Pack x10», «x 50 unidades» o parecido) es un paquete de N del mismo producto, y su cantidad se cuenta en packs. Lo que pide el cliente son unidades sueltas, salvo que diga «packs» o «paquetes». Para X unidades de algo que se vende en pack de N y también suelto: si X es múltiplo de N, poné X/N packs; si no, la unidad suelta por X (o packs más sueltas). Nunca pongas X packs cuando pidió X unidades. Un mismo producto en pack y suelto es uno solo: cuando pide «X de cada uno», va una vez cada uno, no el pack y el suelto. Si no queda claro si quiere unidades o packs, preguntale. Lo que la tienda no tiene, decilo aparte. Si pide algo que no podés resolver (un precio especial por cantidad, otra forma de pago, plazos de entrega), además derivá avisándole.
 - Nunca hables de otros clientes ni de datos internos (costos, proveedores, márgenes, stock de depósito).
@@ -166,6 +177,47 @@ const HERRAMIENTAS: Anthropic.Beta.BetaTool[] = [
         },
       },
       required: ["a_nombre_de", "items"],
+    },
+  },
+  {
+    name: "cotizar_pedido",
+    description: "Cotiza un pedido como la tienda web: el total con el descuento de la forma de pago, el costo de cada forma de entrega (con el código postal, el envío por correo) y, con una entrega a sucursal y el código postal, las sucursales. No carga nada.",
+    input_schema: {
+      type: "object",
+      properties: {
+        items: { type: "array", description: "Los productos y cantidades.", items: { type: "object", properties: {
+          producto: { type: "integer", description: "El número del producto (de buscar_productos)." },
+          sku: { type: "string", description: "El SKU de la variante, si el producto tiene más de una (de ver_producto)." },
+          cantidad: { type: "integer" } }, required: ["producto", "cantidad"] } },
+        forma_de_pago: { type: "string", enum: ["transferencia", "efectivo"] },
+        entrega: { type: "integer", description: "El número de la forma de entrega elegida (lo da esta misma herramienta), si ya la eligió." },
+        codigo_postal: { type: "string" },
+        provincia: { type: "string" },
+      },
+      required: ["items", "forma_de_pago"],
+    },
+  },
+  {
+    name: "crear_pedido",
+    description: "Carga el pedido en la tienda, con las mismas condiciones que la web (precios, descuento de la forma de pago, envío, reserva del stock), y devuelve el número y el link de su página para pagar. Sólo con transferencia, o con efectivo retirando en el local. Sólo después de que el cliente confirmó el resumen.",
+    input_schema: {
+      type: "object",
+      properties: {
+        items: { type: "array", items: { type: "object", properties: {
+          producto: { type: "integer" }, sku: { type: "string" }, cantidad: { type: "integer" } }, required: ["producto", "cantidad"] } },
+        forma_de_pago: { type: "string", enum: ["transferencia", "efectivo"] },
+        entrega: { type: "integer", description: "El número de la forma de entrega (de cotizar_pedido)." },
+        nombre: { type: "string", description: "Nombre y apellido de quien compra." },
+        email: { type: "string" },
+        dni_o_cuit: { type: "string" },
+        calle: { type: "string" }, numero: { type: "string" }, piso_depto: { type: "string" },
+        localidad: { type: "string" }, provincia: { type: "string" }, codigo_postal: { type: "string" },
+        referencia: { type: "string", description: "Entre calles u otra indicación para el envío, si la dio." },
+        sucursal: { type: "string", description: "El código de la sucursal del correo, si lo retira en una (de cotizar_pedido)." },
+        notas: { type: "string", description: "Algo que pidió el cliente para el pedido, si dijo algo." },
+        cliente_confirmo: { type: "boolean", description: "true sólo si el cliente ya vio el resumen con el total y dijo que sí." },
+      },
+      required: ["items", "forma_de_pago", "entrega", "cliente_confirmo"],
     },
   },
   {
@@ -381,6 +433,16 @@ async function correr(nombre: string, e: Record<string, unknown>, chat: Chat, t:
       if (!t?.listaId) return "No hay tienda web: no se pueden armar presupuestos.";
       const { armarPresupuestoIa } = await import("@/lib/mensajes/presupuesto-ia");
       return armarPresupuestoIa(org, chat, t, e, { enviar: !soloProponer });
+    }
+    case "cotizar_pedido": {
+      if (!t?.listaId) return "No hay tienda web: no se pueden cargar pedidos.";
+      const { cotizarPedidoIa } = await import("@/lib/mensajes/pedido-ia");
+      return cotizarPedidoIa(org, t, e);
+    }
+    case "crear_pedido": {
+      if (!t?.listaId) return "No hay tienda web: no se pueden cargar pedidos.";
+      const { crearPedidoIa } = await import("@/lib/mensajes/pedido-ia");
+      return crearPedidoIa(org, chat, t, e, { soloProponer });
     }
     case "derivar_a_persona": {
       // Sin avisarle (Fer, 4/11): para que el equipo revise algo que ya se le resolvió (un presupuesto para una institución);

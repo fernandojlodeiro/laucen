@@ -66,6 +66,13 @@ export async function POST(req: Request) {
       for (const k of r.rows) hechas.push(await recibirCaja(b.org, recId, k.id, {}, k.usuario_id));
       return Response.json({ hechas });
     }
+    // {accion: "cotizar_pedido_ia", org, pedido}: lo que le contesta a Estela cotizar_pedido (sólo lee; Fer, 22/12).
+    if (b.accion === "cotizar_pedido_ia" && b.org) {
+      const { tiendaDeOrg } = await import("@/lib/tienda/tienda");
+      const { cotizarPedidoIa } = await import("@/lib/mensajes/pedido-ia");
+      const t = await tiendaDeOrg(b.org);
+      return Response.json({ texto: t ? await cotizarPedidoIa(b.org, t, (b as { pedido?: Record<string, unknown> }).pedido ?? {}) : "sin tienda" });
+    }
     // {accion: "reglas", org, aplicar}: reglas por defecto para todos los productos (Fer, 4/12; lib/seguimiento/regla.ts).
     if (b.accion === "reglas" && b.org) {
       const { reglasPorDefecto } = await import("@/lib/seguimiento/regla");
