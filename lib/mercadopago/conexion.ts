@@ -53,8 +53,8 @@ export async function pedirToken(campos: Record<string, string>): Promise<Token>
   return cuerpo as Token;
 }
 
-/** Canjea el código que vuelve de Mercado Pago, guarda la cuenta y la pone en el canal. */
-export async function canjearCodigoMp(org: string, canalId: number, code: string, verifier: string): Promise<string> {
+/** Canjea el código que vuelve de Mercado Pago, guarda la cuenta y, si se pidió desde un canal, la pone en él. */
+export async function canjearCodigoMp(org: string, canalId: number | null, code: string, verifier: string): Promise<string> {
   const app = await appMp();
   if (!app) throw new ErrorErp("Falta configurar la aplicación de Mercado Pago de Laucen.");
   const t = await pedirToken({
@@ -75,7 +75,7 @@ export async function canjearCodigoMp(org: string, canalId: number, code: string
       access_token = excluded.access_token, refresh_token = coalesce(excluded.refresh_token, mp_conexion.refresh_token),
       expira_el = excluded.expira_el, estado = 'activa', ultimo_error = null, actualizado_ts = now()
     returning id`, [org, userId, nombre, yo?.email ?? null, t.access_token, t.refresh_token ?? null, expira]);
-  await ponerEnCanal(org, canalId, Number(fila!.id));
+  if (canalId) await ponerEnCanal(org, canalId, Number(fila!.id));
   return nombre ?? yo?.email ?? `cuenta ${userId}`;
 }
 

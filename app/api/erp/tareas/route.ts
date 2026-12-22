@@ -37,6 +37,7 @@ import { hayAgrupadoPendiente, avanzarAgrupado } from "@/lib/mercadolibre/agrupa
 import { leerDdjjDelDrive, organizacionesParaLeerDrive } from "@/lib/impuestos/drive-ddjj";
 import { leerFacturasDelDrive, organizacionesParaLeerFacturas } from "@/lib/compras/drive-facturas";
 import { vueltaLibrosIva, organizacionesParaLibroIva } from "@/lib/administracion/libro-iva-drive";
+import { vueltaCheque, organizacionesParaCheque } from "@/lib/mercadopago/cheque";
 import { renovarTokensInstagram } from "@/lib/mensajes/instagram";
 import { anunciosMetaPendientes, leerAnunciosMeta } from "@/lib/publicidad/meta-ads";
 import { googleAdsPendientes, leerGoogleAds } from "@/lib/publicidad/google-ads";
@@ -170,9 +171,21 @@ export async function GET(req: Request) {
   const horaAr = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
   const libroIva = horaAr >= 3 && horaAr < 5 ? await organizacionesParaLibroIva().catch(() => [] as string[]) : [];
   if (libroIva.length) informe.libro_iva = libroIva.length;
-  if (imps.length || vs.length || cola || barrida || facturacionMl || pdfMl || motivos || full || consultasMl || cargosFull || preparaciones || agrupado || ddjjDrive.length || facturasDrive.length || libroIva.length) {
+  // El Excel del impuesto al cheque en el Drive (lib/mercadopago/cheque.ts): pide los meses que falten y lo actualiza.
+  const cheque = await organizacionesParaCheque().catch(() => [] as string[]);
+  if (cheque.length) informe.impuesto_cheque = cheque.length;
+  if (imps.length || vs.length || cola || barrida || facturacionMl || pdfMl || motivos || full || consultasMl || cargosFull || preparaciones || agrupado || ddjjDrive.length || facturasDrive.length || libroIva.length || cheque.length) {
     after(async () => {
       await Promise.all([
+        (async () => {
+          for (const org of cheque) {
+            try {
+              console.log("[tareas] impuesto al cheque", org, await vueltaCheque(org));
+            } catch (e) {
+              console.error("[tareas] impuesto al cheque", org, e instanceof Error ? e.message : e);
+            }
+          }
+        })(),
         (async () => {
           for (const org of ddjjDrive) {
             try {

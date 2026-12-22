@@ -106,6 +106,7 @@ export const MENU: SeccionMenu[] = [
       { texto: "Impuestos", href: "/administracion/impuestos", permiso: "impuestos_ver" },
       { texto: "Facturación de Mercado Libre", href: "/administracion/facturacion-ml", permiso: "facturacion_ml_ver" },
       { texto: "Mercado Pago", href: "/administracion/mercadopago", permiso: "mercadopago_ver" },
+      { texto: "Impuesto al cheque", href: "/administracion/mercadopago/cheque", permiso: "mercadopago_ver" },
       { texto: "Gastos de Mercado Pago", href: "/administracion/mercadopago/gastos", permiso: "mercadopago_ver" },
     ],
   },

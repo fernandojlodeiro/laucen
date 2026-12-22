@@ -15,9 +15,11 @@ export async function GET(req: NextRequest) {
   const origen = req.nextUrl.origin;
   const sesion = await sesionActual();
   if (!sesion || !tienePermiso(sesion.permisos, "canales_ver")) return NextResponse.redirect(new URL("/panel", origen));
+  // Sin canal (?reporte=1): una cuenta que se conecta sólo para leerla (el reporte del impuesto al cheque).
+  const reporte = req.nextUrl.searchParams.get("reporte") === "1";
   const canalId = Number(req.nextUrl.searchParams.get("canal"));
-  const volver = (q: string) => NextResponse.redirect(new URL(`/config/canales?c=${canalId}&${q}`, origen));
-  if (!Number.isInteger(canalId) || canalId <= 0 || !(await una("select 1 from canal where id = $1 and organizacion_id = $2", [canalId, sesion.org.id]))) {
+  const volver = (q: string) => NextResponse.redirect(new URL(reporte ? `/administracion/mercadopago/cheque?${q}` : `/config/canales?c=${canalId}&${q}`, origen));
+  if (!reporte && (!Number.isInteger(canalId) || canalId <= 0 || !(await una("select 1 from canal where id = $1 and organizacion_id = $2", [canalId, sesion.org.id])))) {
     return NextResponse.redirect(new URL(`/config/canales?error=${encodeURIComponent("Ese canal no existe.")}`, origen));
   }
   const app = await appMp();
@@ -25,6 +27,6 @@ export async function GET(req: NextRequest) {
   const state = crypto.randomUUID();
   const { verifier, challenge } = await nuevoPkce();
   const r = NextResponse.redirect(urlDeAutorizacion(app.clientId, state, challenge));
-  r.cookies.set("mp_oauth", `${state}.${verifier}.${canalId}`, { httpOnly: true, secure: true, sameSite: "lax", path: "/config/canales/mercadopago", maxAge: 600 });
+  r.cookies.set("mp_oauth", `${state}.${verifier}.${reporte ? "r" : canalId}`, { httpOnly: true, secure: true, sameSite: "lax", path: "/config/canales/mercadopago", maxAge: 600 });
   return r;
 }
