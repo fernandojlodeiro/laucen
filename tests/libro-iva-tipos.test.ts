@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { comoEnDespacho } from "@/lib/administracion/libro-iva-base";
 import { lineaCompraCbte, lineasCompraAlicuotas, type CbteIva } from "@/lib/administracion/libro-iva";
 
 const cbte = (tipo: number): CbteIva => ({
@@ -17,4 +18,9 @@ test("TXT de compras: nota de venta al contado A (DHL) y tique factura A informa
     assert.ok(l.includes("-00000000309533"));
     assert.ok(l.includes("000000000032816")); // crédito fiscal
   }
+});
+
+test("courier: en el libro va como un despacho, con la base dentro del total y sin negativo", () => {
+  assert.deepEqual(comoEnDespacho(-3095.33, 343.31), { noGravado: 0, total: 3438.64 });
+  assert.deepEqual(comoEnDespacho(10, 131), { noGravado: 10, total: 131 });
 });

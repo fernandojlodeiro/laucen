@@ -73,6 +73,12 @@ type FilaCompra = { id: number; fecha: string; letra: string; tipo_cbte: number 
   percepcion_iva: string; percepcion_iibb: string; otros_impuestos: string; no_gravado: string; total: string;
   proveedor_id: number; nombre: string; cuit: string | null; condicion_iva: string | null; tc: string | null };
 
+/** Courier (DHL): la factura resta en «no gravado» (negativo) el valor en aduana, que es base del IVA pero no se le paga.
+ *  En el libro va como un despacho (Fer, 22/12): el total incluye esa base y no hay negativo. La deuda es la de la factura. */
+export function comoEnDespacho(noGravado: number, total: number) {
+  return noGravado < 0 ? { noGravado: 0, total: r2(total - noGravado) } : { noGravado, total };
+}
+
 /** Los comprobantes de compra del período (facturas y despachos) y los avisos que salen al armarlos. */
 export async function comprasDelPeriodo(org: string, desde: string, hasta: string, emisorId: number | null = null): Promise<{ compras: CbteIva[]; avisos: AvisoLibro[] }> {
   const avisos: AvisoLibro[] = [];
@@ -117,9 +123,9 @@ export async function comprasDelPeriodo(org: string, desde: string, hasta: strin
       docTipo: cuit.length === 11 ? 80 : 99, docNro: cuit.length === 11 ? cuit : "0", nombre: f.nombre,
       condicionIva: f.condicion_iva ? CONDICION_TEXTO[f.condicion_iva] ?? f.condicion_iva : null,
       moneda: usd ? "DOL" : "PES", cotizacion: usd ? Number(f.cotizacion) || 1 : 1, nc: f.es_nota_credito,
-      alicuotas, noGravado, exento: 0, sinDiscriminar,
+      alicuotas, exento: 0, sinDiscriminar,
       percepcionIva: Number(f.percepcion_iva), percepcionNacionales: 0, percepcionIibb: Number(f.percepcion_iibb), percepcionMunicipal: 0,
-      impuestosInternos: 0, otros: Number(f.otros_impuestos), total: Number(f.total), enlace, tc: f.tc ? Number(f.tc) : null,
+      impuestosInternos: 0, otros: Number(f.otros_impuestos), ...comoEnDespacho(noGravado, Number(f.total)), enlace, tc: f.tc ? Number(f.tc) : null,
     });
   }
 
