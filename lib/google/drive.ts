@@ -247,3 +247,20 @@ export async function subirACarpetaDelMes(org: string, segmentos: Segmento[], a√
   }
   return { id: r.id, modificado: r.modifiedTime ?? null, donde: rutaDeMes(segmentos, a√±o, mes) };
 }
+
+/** Deja un archivo en una carpeta ya conocida (por su id). Si ya hay uno con ese nombre, le reemplaza el contenido:
+ *  sigue siendo el mismo archivo. Devuelve su id. */
+export async function subirACarpeta(org: string, carpeta: string, a: { nombre: string; contenido: Buffer; tipo: string }): Promise<string> {
+  const token = await tokenDeAcceso(org);
+  const ya = await buscar(token, a.nombre, carpeta, false);
+  if (ya) {
+    await api(token, `${SUBIR}/files/${ya}?uploadType=media&fields=id`, { method: "PATCH", headers: { "content-type": a.tipo }, body: new Uint8Array(a.contenido) });
+    return ya;
+  }
+  const limite = `laucen${crypto.randomUUID().replace(/-/g, "")}`;
+  const cuerpo = Buffer.concat([
+    Buffer.from(`--${limite}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: a.nombre, parents: [carpeta] })}\r\n--${limite}\r\ncontent-type: ${a.tipo}\r\n\r\n`),
+    a.contenido, Buffer.from(`\r\n--${limite}--`),
+  ]);
+  return (await api<{ id: string }>(token, `${SUBIR}/files?uploadType=multipart&fields=id`, { method: "POST", headers: { "content-type": `multipart/related; boundary=${limite}` }, body: new Uint8Array(cuerpo) })).id;
+}

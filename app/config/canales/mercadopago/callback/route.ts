@@ -16,9 +16,10 @@ export async function GET(req: NextRequest) {
   const [stateGuardado, verifier, canalTxt] = (req.cookies.get("mp_oauth")?.value ?? "").split(".");
   // Del espacio personal ("p" + id, app/personal/mercadopago/conectar): va a su esquema, no a un canal.
   if (canalTxt?.startsWith("p")) return vueltaPersonal(req, origen, stateGuardado, Number(canalTxt.slice(1)));
+  const reporte = canalTxt === "r";
   const canalId = Number(canalTxt) || 0;
   const volver = (q: string) => {
-    const r = NextResponse.redirect(new URL(canalId ? `/config/canales?c=${canalId}&${q}` : `/config/canales?${q}`, origen));
+    const r = NextResponse.redirect(new URL(reporte ? `/administracion/mercadopago/cheque?${q}` : canalId ? `/config/canales?c=${canalId}&${q}` : `/config/canales?${q}`, origen));
     r.cookies.delete({ name: "mp_oauth", path: "/config/canales/mercadopago" });
     return r;
   };
@@ -26,12 +27,12 @@ export async function GET(req: NextRequest) {
   if (!sesion || !tienePermiso(sesion.permisos, "canales_ver")) return NextResponse.redirect(new URL("/panel", origen));
   const code = req.nextUrl.searchParams.get("code");
   const state = req.nextUrl.searchParams.get("state");
-  if (!canalId || !code || !state || state !== stateGuardado || !verifier) {
+  if ((!canalId && !reporte) || !code || !state || state !== stateGuardado || !verifier) {
     return volver(`error=${encodeURIComponent("La conexión con Mercado Pago no se completó. Probá de nuevo.")}`);
   }
-  if (!(await una("select 1 from canal where id = $1 and organizacion_id = $2", [canalId, sesion.org.id]))) return volver(`error=${encodeURIComponent("Ese canal no existe.")}`);
+  if (!reporte && !(await una("select 1 from canal where id = $1 and organizacion_id = $2", [canalId, sesion.org.id]))) return volver(`error=${encodeURIComponent("Ese canal no existe.")}`);
   try {
-    const nombre = await canjearCodigoMp(sesion.org.id, canalId, code, verifier);
+    const nombre = await canjearCodigoMp(sesion.org.id, reporte ? null : canalId, code, verifier);
     return volver(`ok=${encodeURIComponent(`Mercado Pago conectado: ${nombre}.`)}`);
   } catch (e) {
     console.error("[mercadopago] canje del código:", e);
