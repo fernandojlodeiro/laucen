@@ -258,7 +258,7 @@ export default async function DetalleFacturaCompra({ params, searchParams }: { p
           {f.percepcion_iva > 0 && <><span className="text-[#5C6B76]">Percepción IVA</span><span className="text-right tabular-nums">{formatear(f.percepcion_iva, m)}</span></>}
           {f.percepcion_iibb > 0 && <><span className="text-[#5C6B76]">Percepción IIBB</span><span className="text-right tabular-nums">{formatear(f.percepcion_iibb, m)}</span></>}
           {f.otros_impuestos > 0 && <><span className="text-[#5C6B76]">Otros impuestos</span><span className="text-right tabular-nums">{formatear(f.otros_impuestos, m)}</span></>}
-          {f.no_gravado > 0 && <><span className="text-[#5C6B76]">No gravado</span><span className="text-right tabular-nums">{formatear(f.no_gravado, m)}</span></>}
+          {f.no_gravado !== 0 && <><span className="text-[#5C6B76]">No gravado</span><span className="text-right tabular-nums">{formatear(f.no_gravado, m)}</span></>}
           <span className="font-bold">Total</span><span className="text-right tabular-nums font-bold">{formatear(f.total, m)}</span>
           {m === "USD" && <>
             <span className="text-[#5C6B76]">En pesos</span>

@@ -97,7 +97,9 @@ export async function accionGuardarCabecera(fd: FormData) {
              percepcion_iva = $16, percepcion_iibb = $17, otros_impuestos = $18, no_gravado = $19, emisor_id = coalesce($20, emisor_id)
        where id = $2 and organizacion_id = $1 and estado = 'borrador'`,
       [s.org.id, fid, c.proveedorId, c.letra, c.esNc, c.puntoVenta, c.nro, c.fecha, c.venc, c.moneda, c.cot, c.depositoId, c.recepcionId, c.cuentaId, c.notas,
-        imp("percepcion_iva"), imp("percepcion_iibb"), imp("otros_impuestos"), imp("no_gravado"), c.emisorId]);
+        imp("percepcion_iva"), imp("percepcion_iibb"), imp("otros_impuestos"),
+        // El no gravado puede ser negativo: en el courier, el valor en aduana que es base del IVA y no se le paga a DHL.
+        numero(fd, "no_gravado") ?? 0, c.emisorId]);
     // La provincia de la percepción de IIBB (Fer, 23/10): elegida, queda en la factura y, si el proveedor no tenía, en él.
     const jur = codigoJurisdiccion(texto(fd, "iibb_jur"));
     const perc = imp("percepcion_iibb");

@@ -225,6 +225,7 @@ La importación no la toca. Abrí la factura (el comprobante de la vista previa 
 - Cada línea: **Neto = cantidad × costo unitario**, redondeado a centavos; **IVA = neto × alícuota / 100**, redondeado a centavos.
 - Alícuotas que se eligen a mano: 21 %, 10,5 %, 27 % y 0 %. De entrada se propone 21 % si la letra es A o M, y 0 % en el resto. (Las importadas de ARCA pueden traer también 5 % y 2,5 %.)
 - **Total = neto + IVA + percepción IVA + percepción IIBB + otros impuestos + no gravado.**
+- **Factura de courier con IVA de importación** (DHL y similares): el valor en aduana va como neto al 10,5 % (con su IVA) y se resta en **No gravado**, en negativo, porque no se le paga al courier. Así quedan el crédito fiscal y el total correctos, sin mover stock.
 - El "IVA por alícuota" se arma solo agrupando las líneas.
 - Los totales se recalculan con cada cambio de cabecera o de líneas, mientras es borrador.
 
