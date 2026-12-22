@@ -10,7 +10,7 @@ import { configPreventa, ofertasPreventa } from "@/lib/preventa";
 import { diaAr } from "@/lib/compras/invoices";
 import { accionGuardarPreventaProducto } from "./acciones-preventa";
 
-const siNo = (v: boolean | null, general: boolean) => (v == null ? `Lo general (${general ? "sí" : "no"})` : v ? "Sí" : "No");
+const siNo = (v: boolean | null, general: boolean) => (v == null ? `${general ? "Sí" : "No"}, por la configuración general` : v ? "Sí" : "No");
 
 export default async function PreventaProducto({ org, productoId, editando, noPublicable, nuncaMl }: { org: string; productoId: number; editando: boolean; noPublicable: boolean; nuncaMl: boolean }) {
   const [p, cfg, variaciones, canales] = await Promise.all([
@@ -23,9 +23,9 @@ export default async function PreventaProducto({ org, productoId, editando, noPu
   ]);
   if (!p) return null;
   const ofertas = await Promise.all(canales.map(async (c) => ({ c, o: await ofertasPreventa(org, variaciones.map((v) => v.id), { id: c.id, tipo: c.tipo === "mercadolibre" ? "ml" : "web" }) })));
-  const sel = (name: string, v: boolean | null) => (
+  const sel = (name: string, v: boolean | null, general: boolean) => (
     <select name={name} defaultValue={v == null ? "" : v ? "si" : "no"} className={`${CAMPO} w-full`}>
-      <option value="">Lo general</option><option value="si">Sí</option><option value="no">No</option>
+      <option value="">Según la configuración general (hoy: {general ? "Sí" : "No"})</option><option value="si">Sí</option><option value="no">No</option>
     </select>
   );
   return (
@@ -39,8 +39,8 @@ export default async function PreventaProducto({ org, productoId, editando, noPu
         <input type="hidden" name="producto_id" value={productoId} />
         {editando ? (
           <>
-            <label><span className={ETIQUETA}>Preventa en la web</span>{sel("preventa_web", p.web)}</label>
-            <label><span className={ETIQUETA}>Preventa en Mercado Libre</span>{sel("preventa_ml", p.ml)}</label>
+            <label><span className={ETIQUETA}>Preventa en la web</span>{sel("preventa_web", p.web, cfg.admiteWeb)}</label>
+            <label><span className={ETIQUETA}>Preventa en Mercado Libre</span>{sel("preventa_ml", p.ml, cfg.admiteMl)}</label>
             <label><span className={ETIQUETA}>Descuento de preventa %</span><CampoNumero name="descuento_pct" valor={p.d} tipo="pct" className={`${CAMPO} w-full`} /></label>
             <label><span className={ETIQUETA}>Margen de seguridad (u.)</span><CampoNumero name="margen_unidades" valor={p.mu} tipo="entero" className={`${CAMPO} w-full`} /></label>
             <label><span className={ETIQUETA}>Margen de seguridad %</span><CampoNumero name="margen_pct" valor={p.mp} tipo="pct" className={`${CAMPO} w-full`} /></label>
@@ -58,7 +58,7 @@ export default async function PreventaProducto({ org, productoId, editando, noPu
           </>
         )}
         <p className="col-span-2 sm:col-span-6 text-[11px] text-[#5C6B76]">
-          Vacíos: el descuento y el margen de la orden; si la orden no los tiene, los generales ({formatearNumero(cfg.descuentoPct, "pct")} % de descuento; margen {cfg.margenUnidades ?? "—"} u. / {cfg.margenPct ?? "—"} %, el {cfg.margenModo}).{cfg.margenSinDesdeUsd != null ? ` Desde US$ ${formatearNumero(cfg.margenSinDesdeUsd, "usd")} de precio de venta no se guarda el margen de la orden ni el general.` : ""} <Link href="/ventas/preventas?ver=config" className="text-[#16577F] underline">Configuración general</Link>.
+          Vacíos: el descuento y el margen de la orden; si la orden no los tiene, los generales ({formatearNumero(cfg.descuentoPct, "pct")} % de descuento; margen {cfg.margenUnidades ?? "—"} u. / {cfg.margenPct ?? "—"} %, el {cfg.margenModo}).{cfg.margenSinDesdeUsd != null ? ` Desde US$ ${formatearNumero(cfg.margenSinDesdeUsd, "usd")} de precio de venta no se guarda el margen de la orden ni el general.` : ""} <Link href="/ventas/preventas?ver=config" className="text-[#16577F] underline">Configuración general</Link> (Ventas › Preventas, pestaña Configuración).
         </p>
       </form>
       <div className={CAJA_TABLA}>

@@ -69,7 +69,15 @@ function cambioNormalOPreventa(p: Pub): (CambioMl & { que: "pausa" | "reactivar"
   const enPreventa = p.preventa_orden_id != null;
   // Un canal sin la preventa automática: la preventa la pone el lote que se manda con el botón (prepararPreventaMl). Ya
   // puesta, acá no se toca mientras siga valiendo; si todavía no se puso, la publicación sigue la regla de siempre.
-  if (p.preventa && p.preventa.cupo > 0 && p.preventaManual && enPreventa) return null;
+  // Bajar sí se baja solo (se vendió por otro lado): nunca queda mostrando más de lo que queda por vender.
+  if (p.preventa && p.preventa.cupo > 0 && p.preventaManual && enPreventa) {
+    if (p.estado !== "activa" || p.cantidad_publicada == null || p.cantidad_publicada <= p.preventa.cupo) return null;
+    return {
+      ...base, que: "cantidad", prioridad: PRIORIDAD.pausa, antes,
+      payload: { cantidad: p.preventa.cupo },
+      efecto: { publicacion: { id: p.id, cantidad_publicada: p.preventa.cupo } },
+    };
+  }
   if (p.preventa && p.preventa.cupo > 0 && !p.preventaManual) {
     const pv = p.preventa;
     if (p.estado === "activa" && p.cantidad_publicada === pv.cupo && p.preventa_orden_id === pv.ordenId && p.preventa_dias === pv.dias) return null;
@@ -311,7 +319,8 @@ export async function enCaminoDe(org: string, variaciones: number[]): Promise<Ma
 
 /** A cada publicación que le toca estar en preventa le pone la orden, los días de demora y su parte del cupo: el cupo
  *  de la orden se reparte en partes iguales entre las publicaciones de esa variación en todas las cuentas (lo que
- *  sobra, a las primeras). Sólo publicaciones sin variaciones en ML (la demora es de la publicación entera). */
+ *  sobra, a las primeras). Lo caro (margenSinDesdeUsd) NO se reparte: cada publicación de cada cuenta muestra todo lo
+ *  que queda (pedido de Fer, 22/12). Sólo publicaciones sin variaciones en ML (la demora es de la publicación entera). */
 export async function marcarPreventa(org: string, pubs: Pub[]): Promise<void> {
   const candidatas = pubs.filter((p) => !p.variacion_externa && !p.pausada_manual);
   if (!candidatas.length) return;
@@ -330,7 +339,7 @@ export async function marcarPreventa(org: string, pubs: Pub[]): Promise<void> {
     const o = ofertas.get(v)!;
     const dias = diasHasta(o.llegada);
     const base = Math.floor(o.cupo / ps.length), resto = o.cupo - base * ps.length;
-    ps.sort((a, b) => a.id - b.id).forEach((p, i) => { p.preventa = { ordenId: o.ordenId, dias, cupo: base + (i < resto ? 1 : 0) }; });
+    ps.sort((a, b) => a.id - b.id).forEach((p, i) => { p.preventa = { ordenId: o.ordenId, dias, cupo: o.sinMargen ? o.cupo : base + (i < resto ? 1 : 0) }; });
   }
 }
 

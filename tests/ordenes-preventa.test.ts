@@ -343,6 +343,12 @@ test("Mercado Libre: el cupo se reparte entre las cuentas; la fecha de ML tiene 
   // 11 − margen 2 (10 % de 11 = 1,1 → 2) = 9: 5 y 4.
   assert.deepEqual(pubs.map((p) => p.preventa?.cupo), [5, 4]);
   assert.equal(pubs[0].preventa?.dias, 30);
+  // Caro (desde US$ 500): no se reparte ni se guarda margen; cada publicación muestra todo lo que viene.
+  const cfg = await m.preventa.configPreventa(e.org);
+  await m.preventa.guardarConfigPreventa(e.org, { ...cfg, margenSinDesdeUsd: 5 });
+  await marcarPreventa(e.org, pubs);
+  assert.deepEqual(pubs.map((p) => p.preventa?.cupo), [11, 11]);
+  await m.preventa.guardarConfigPreventa(e.org, cfg);
   // Una venta de ML en preventa entra forzada como pedido de esa orden.
   const pv = await m.pedidos.crearPedido(e.org, { canalId: canales[0], id_externo: "ORD-1", lineas: [{ variacion_id: v, cantidad: 1, precio_unitario: 9000 }], datos_externos: { ml: {} },
     preventa: { ordenId: o.id, forzar: true } }, "sistema");

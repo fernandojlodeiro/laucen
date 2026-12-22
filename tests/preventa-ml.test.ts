@@ -42,6 +42,14 @@ test("ML: sin stock y con preventa, activa con el cupo y la demora; si ya está 
   assert.deepEqual(d.payload, { cantidad: 12, estado: "active", preventa: { dias: 19 } });
 });
 
+test("ML: canal sin preventa automática, ya en preventa: la cantidad baja sola si queda menos; no sube", () => {
+  const base = { preventaManual: true, preventa_orden_id: 7, preventa_dias: 14, cantidad_publicada: 2 };
+  const c = cambioDeStock(pub({ ...base, preventa: { ordenId: 7, dias: 14, cupo: 1 } }))!;
+  assert.deepEqual(c.payload, { cantidad: 1 });
+  assert.equal(cambioDeStock(pub({ ...base, preventa: { ordenId: 7, dias: 14, cupo: 2 } })), null);
+  assert.equal(cambioDeStock(pub({ ...base, preventa: { ordenId: 7, dias: 14, cupo: 3 } })), null);
+});
+
 test("ML: se agota el cupo de la preventa → pausa", () => {
   const c = cambioDeStock(pub({ cantidad_publicada: 2, preventa_orden_id: 7, preventa_dias: 20, preventa: { ordenId: 7, dias: 20, cupo: 0 } }))!;
   assert.equal(c.que, "pausa");

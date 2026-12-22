@@ -149,7 +149,7 @@ export default async function Preventas({ searchParams }: { searchParams: Promis
             <p className="col-span-2 sm:col-span-4 text-[11px] text-[#5C6B76]">
               Margen de seguridad: lo que no se ofrece de cada orden por si llega menos o roto. Con 5 u. / 10 % / el menor: si llegan 10, se guarda 1; si llegan 100, 5 (el % se redondea para arriba).
               La orden y la ficha del producto pueden tener los suyos: gana el más particular.
-              Lo que se vende a partir de «Sin margen desde» (al dólar del día) se ofrece entero, sin margen, salvo que su ficha tenga uno propio. Vacío: el margen se guarda siempre. El descuento se aplica sobre el precio normal de cada canal.
+              Lo que se vende a partir de «Sin margen desde» (al dólar del día) se ofrece entero, sin margen, salvo que su ficha tenga uno propio, y tampoco se reparte entre las cuentas de Mercado Libre. Vacío: el margen se guarda siempre. El descuento se aplica sobre el precio normal de cada canal.
             </p>
           </form>
         </section>
