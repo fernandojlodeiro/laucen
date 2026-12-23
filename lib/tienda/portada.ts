@@ -100,7 +100,7 @@ export async function buscarParaPortada(org: string, canalId: number, lista: Lis
          "p.id::text", "p.sku_base", "p.titulo", "p.descripcion", "p.marca", "p.modelo", "p.linea", "p.codigo_barras", "p.garantia",
          "p.condicion", "p.categoria_ml", "p.tipo",
          { de: "select 1 from variacion v where v.producto_id = p.id", campos: ["v.sku", "v.titulo", "v.codigo_barras"] },
-       ])}}
+       ])}
        and not exists (select 1 from tienda_portada_producto t where t.canal_id = $2 and t.lista = $3 and t.producto_id = p.id)
      order by p.titulo limit 20`, [org, canalId, lista, busqueda]);
 }

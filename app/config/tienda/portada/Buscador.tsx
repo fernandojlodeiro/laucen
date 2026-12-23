@@ -15,16 +15,19 @@ export default function Buscador({ canalId, lista }: { canalId: number; lista: s
   const [hallados, setHallados] = useState<ProductoHallado[]>([]);
   const [error, setError] = useState("");
   const [buscando, setBuscando] = useState(false);
+  const [sinNada, setSinNada] = useState(false);
   const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
   const turno = useRef(0);
 
   const correr = (t: string, c: boolean) => {
     if (espera.current) clearTimeout(espera.current);
+    setSinNada(false); setError("");
     if (t.trim().length < 2) { setHallados([]); return; }
     espera.current = setTimeout(async () => {
       const mio = ++turno.current;
       setBuscando(true);
-      try { const r = await accionBuscarParaPortada(canalId, lista, t, c); if (mio === turno.current) setHallados(r); }
+      try { const r = await accionBuscarParaPortada(canalId, lista, t, c); if (mio === turno.current) { setHallados(r); setSinNada(!r.length); } }
+      catch { if (mio === turno.current) { setHallados([]); setError("La búsqueda falló. Probá de nuevo; si sigue, avisá."); } }
       finally { if (mio === turno.current) setBuscando(false); }
     }, 250);
   };
@@ -43,7 +46,7 @@ export default function Buscador({ canalId, lista }: { canalId: number; lista: s
           <input value={texto} onChange={(e) => { setTexto(e.target.value); correr(e.target.value, comienza); }} autoFocus autoComplete="off"
             onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
             placeholder="Buscar por SKU, título o marca" className="border border-[#E3E9F0] rounded-lg pl-2 pr-7 py-1.5 text-xs bg-white w-80" />
-          {texto && <button type="button" onClick={() => { setTexto(""); setHallados([]); }} aria-label="Borrar la búsqueda"
+          {texto && <button type="button" onClick={() => { setTexto(""); setHallados([]); setSinNada(false); setError(""); }} aria-label="Borrar la búsqueda"
             className="absolute right-1 top-1/2 -translate-y-1/2 h-5 w-5 rounded-full text-[#5C6B76] hover:bg-[#E3E9F0] leading-none">×</button>}
         </span>
         <label className="inline-flex items-center gap-1.5 text-[#5C6B76] whitespace-nowrap">
@@ -52,6 +55,7 @@ export default function Buscador({ canalId, lista }: { canalId: number; lista: s
         {buscando && <span className="text-[11px] text-[#5C6B76]">Buscando…</span>}
       </div>
       {error && <p className="mt-1 text-[#C03420]">{error}</p>}
+      {sinNada && !buscando && <p className="mt-1 text-[#5C6B76]">No hay ningún producto activo, fuera de esta fila, que coincida.</p>}
       {hallados.length > 0 && (
         <ul className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-[#E3E9F0] divide-y divide-[#EEF1F4] bg-white">
           {hallados.map((p) => (
