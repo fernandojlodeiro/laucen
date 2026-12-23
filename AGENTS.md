@@ -452,6 +452,11 @@ cambie, Fer lo va a decir explícitamente.
   superadministrador mandó a programar; `pedido_por_usuario` dice quién): **ninguna sesión las
   programa sola**. Fer las repasa desde el chat ("¿qué hay pendiente de Laucen en la bitácora?")
   y decide cuáles se hacen; recién con su sí se toman como cualquier orden.
+- **Errores que avisa el asistente** (Fer, 23/12; `asistente_pendiente` con `tipo = 'error'`): una tarea programada
+  de Code los revisa cada hora, de 8 a 20, y arregla sin preguntar **sólo errores muy concretos** (algo que ya existe,
+  que debería andar y no anda, y que se reprodujo), como el buscador de la portada que no encontraba nada. **Si toca
+  precios, plata, stock, publicaciones o Mercado Libre** (o permisos, o borrar datos, o cambia un criterio o un diseño),
+  no se toca: queda `para_fer` y le llega el mail a Fer. Los pedidos de funciones nuevas siguen como siempre.
 - **Archivos que Cowork le manda a Code**: `NNN-laucen-<tema>.md`, numeración correlativa
   compartida con CadaMes; antes de asignar un número se mira el último usado.
 - **Softrade**: plataforma de datos de aduana a la que Fer accede con la cuenta de un amigo

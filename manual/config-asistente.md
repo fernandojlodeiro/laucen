@@ -30,7 +30,7 @@ En esta pantalla se configura (nombre, carita, preguntas fuera del sistema, tope
 
 **Configuración**: Nombre, Cómo se ve (carita o signo de pregunta), Tope de gasto por mes (US$) con lo gastado en el mes, y Preguntas fuera del sistema. Se edita con el lápiz de arriba a la derecha y se graba con **"Grabar"**.
 
-**Pedidos sin resolver** (sólo superadministradores): lo que le pidieron hacer al asistente y no sabe hacer todavía, con fecha, persona y "ver la conversación". Filtro de estado (Nuevos, Mandados a programar, Descartados, Todos). En cada nuevo: una **Nota** opcional, **"Mandar a programar"** y **"Descartar"** (pregunta Sí/No).
+**Pedidos sin resolver** (sólo superadministradores): lo que le pidieron hacer al asistente y no sabe hacer todavía, y los errores que avisó, con fecha, persona, "ver la conversación" y, si ya se revisó, lo que se hizo. Filtro de estado (Abiertos, Nuevos, Para decidir, Arreglados, Mandados a programar, Descartados, Todos). En cada nuevo o para decidir: una **Nota** opcional, **"Mandar a programar"** y **"Descartar"** (pregunta Sí/No).
 
 **Historial**: buscador (por N.º, pregunta, respuesta, pantalla o persona), rango de fechas, **"Sólo con 👎"**, y la lista de conversaciones con Última pregunta, Persona, Primera pregunta, Preguntas, 👍, 👎 y Costo US$. Tocando la pregunta se abre la conversación entera abajo, con qué usó para contestar cada respuesta (manual, datos, código, internet) y lo que costó. **"Descargar Excel"** arriba a la derecha.
 
@@ -139,3 +139,13 @@ Entrá a la pestaña **Historial**. Con **"Sólo con 👎"** ves las respuestas 
 ## Relacionado
 
 - [Usuarios y roles](/config/usuarios): los permisos «Asistente», «Configurar el asistente» y «Ver el historial del asistente».
+
+## Errores que avisa el asistente
+
+Si alguien cuenta que algo del sistema no anda, el asistente lo anota como **Error**. Los errores se revisan solos, cada hora de 8 a 20:
+
+- Se arreglan sin preguntar **sólo los muy concretos**: algo que ya existe, que debería andar y no anda, y que se puede comprobar (por ejemplo, un buscador que no encuentra un producto cargado). Cuando está, llega un mail a quien lo avisó y al dueño del sistema.
+- Quedan **Para decidir**, con un mail al dueño del sistema: todo lo que toque precios, plata, stock, publicaciones o Mercado Libre; los permisos o el borrado de datos; los cambios de criterio o de diseño, y lo que no se pueda comprobar.
+
+Los pedidos de funciones nuevas no se hacen solos.
+

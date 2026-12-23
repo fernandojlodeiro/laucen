@@ -80,6 +80,15 @@ create table if not exists asistente_pendiente (
 );
 create index if not exists asistente_pendiente_org on asistente_pendiente (organizacion_id, creado_ts desc);
 alter table asistente_pendiente enable row level security;
+-- Errores (Fer, 23/12): 'error' = algo que debería andar y no anda; lo toma la revisión automática de cada hora
+-- ('en_curso') y queda 'arreglado' o 'para_fer', con lo que pasó en `resolucion` (lib/asistente/avisos-errores.ts).
+alter table asistente_pendiente add column if not exists tipo text not null default 'pedido';
+alter table asistente_pendiente add column if not exists resolucion text;
+alter table asistente_pendiente add column if not exists tomado_ts timestamptz;
+alter table asistente_pendiente add column if not exists avisado_ts timestamptz;
+alter table asistente_pendiente drop constraint if exists asistente_pendiente_estado_check;
+alter table asistente_pendiente add constraint asistente_pendiente_estado_check
+  check (estado in ('nuevo', 'mandado', 'descartado', 'en_curso', 'arreglado', 'para_fer'));
 select erp_politica_org('asistente_pendiente');
 
 -- Las consultas libres del asistente (pedido de Fer, 3/10): se guardan para

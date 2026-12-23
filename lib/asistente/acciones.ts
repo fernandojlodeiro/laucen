@@ -329,8 +329,8 @@ const PORNOMBRE = new Map(ACCIONES.map((a) => [a.herramienta.name, a]));
 
 export const HERRAMIENTA_PENDIENTE: Anthropic.Beta.BetaTool = {
   name: "anotar_pedido_sin_resolver",
-  description: "Anota algo que te pidieron HACER y que no está entre tus acciones (y no se puede hacer con ellas), para que el superadministrador lo revise y lo mande a programar. Describilo claro: qué pidió y para qué. Se anota en el momento (no pide confirmación).",
-  input_schema: { type: "object", properties: { pedido: { type: "string" } }, required: ["pedido"] },
+  description: "Anota (en el momento, sin confirmación) dos cosas: (1) algo que te pidieron HACER y que no está entre tus acciones ni se puede hacer con ellas; (2) un ERROR del sistema que te cuentan o que encontrás. es_error = true SÓLO si algo que ya existe debería andar y no anda, de forma concreta y comprobable (un buscador que no encuentra lo que está cargado, un botón que no hace nada, una pantalla que da error). Una función nueva, un cambio de criterio o de diseño, o una duda de uso NO son error. En pedido escribí: la pantalla, qué hizo la persona, qué pasó y qué tenía que pasar, con un ejemplo (SKU, número). Antes de anotar un error ya avisado en esta conversación, no lo repitas.",
+  input_schema: { type: "object", properties: { pedido: { type: "string" }, es_error: { type: "boolean" } }, required: ["pedido", "es_error"] },
 };
 
 /** Las herramientas de acciones que esta persona puede usar. */
@@ -377,8 +377,10 @@ export async function correrAccion(nombre: string, entrada: Record<string, unkno
     if (!tienePermiso(ctx.permisos, "asistente_acciones")) throw new ErrorErp("Sin permiso.");
     const pedido = txt(entrada.pedido);
     if (!pedido) throw new ErrorErp("Describí qué pidieron.");
-    await consulta("insert into asistente_pendiente (organizacion_id, conversacion_id, usuario_id, pedido) values ($1, $2, $3, $4)",
-      [ctx.org, conversacionId, ctx.usuarioId, pedido.slice(0, 2000)]);
+    const esError = entrada.es_error === true;
+    await consulta("insert into asistente_pendiente (organizacion_id, conversacion_id, usuario_id, pedido, tipo) values ($1, $2, $3, $4, $5)",
+      [ctx.org, conversacionId, ctx.usuarioId, pedido.slice(0, 2000), esError ? "error" : "pedido"]);
+    if (esError) return { texto: "Anotado como error. Se revisa solo, de 8 a 20 y cada hora; cuando esté arreglado le llega un mail a la persona. Si toca precios, plata, stock, publicaciones o Mercado Libre, lo decide el dueño del sistema. Decíselo así, en corto, sin prometer plazos." };
     return { texto: "Anotado: el superadministrador lo va a ver en Configuración › Asistente › Pedidos sin resolver. Decile a la persona que todavía no lo sabés hacer y que quedó anotado." };
   }
   const a = PORNOMBRE.get(nombre);

@@ -12,7 +12,7 @@ export async function PestanasAsistente({ org, permisos, superadmin, activa }: {
     : null;
   // Los pedidos sin resolver los decide el superadministrador: la cuenta es de los nuevos.
   const pendientes = superadmin
-    ? (await una<{ n: number }>("select count(*)::int n from asistente_pendiente where organizacion_id = $1 and estado = 'nuevo'", [org]))?.n ?? 0
+    ? (await una<{ n: number }>("select count(*)::int n from asistente_pendiente where organizacion_id = $1 and estado in ('nuevo', 'para_fer')", [org]))?.n ?? 0
     : null;
   return (
     <Pestanas items={[

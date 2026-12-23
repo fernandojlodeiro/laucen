@@ -39,6 +39,7 @@ import { leerFacturasDelDrive, organizacionesParaLeerFacturas } from "@/lib/comp
 import { vueltaLibrosIva, organizacionesParaLibroIva } from "@/lib/administracion/libro-iva-drive";
 import { vueltaCheque, organizacionesParaCheque } from "@/lib/mercadopago/cheque";
 import { renovarTokensInstagram } from "@/lib/mensajes/instagram";
+import { avisarErroresDelAsistente } from "@/lib/asistente/avisos-errores";
 import { anunciosMetaPendientes, leerAnunciosMeta } from "@/lib/publicidad/meta-ads";
 import { googleAdsPendientes, leerGoogleAds } from "@/lib/publicidad/google-ads";
 
@@ -67,6 +68,9 @@ export async function GET(req: Request) {
       comprobantes_whatsapp: await repasarComprobantesWhatsapp(organizacion_id, t0 + 60_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     };
   }
+  // Lo que resolvió (o no pudo) la revisión automática de errores del asistente: mail a Fer y a quien avisó.
+  const errores = await avisarErroresDelAsistente().catch((e) => (e instanceof Error ? e.message : String(e)));
+  if (errores) informe.errores_asistente = errores;
   // Administración: sólo las organizaciones que ya usan algo de ella (o facturan).
   const adm = (await pool.query<{ organizacion_id: string }>(`
     select organizacion_id from emisor union select organizacion_id from plan_cuenta
