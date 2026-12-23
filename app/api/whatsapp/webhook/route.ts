@@ -18,7 +18,7 @@ import { consulta } from "@/lib/erp/base";
 import { contestar, mandar } from "@/lib/mensajes/estela";
 import { escucharAudio } from "@/lib/mensajes/audios";
 import { hayLlave } from "@/lib/mensajes/llaves";
-import { conQuienHablaban, ecosDelCambio, esOrdenDeMando, loQueDijo, sinLaMarca } from "@/lib/mensajes/reglas";
+import { AVISO_SOLO_EN_TELEFONO, conQuienHablaban, ecosDelCambio, esOrdenDeMando, loQueDijo, sinLaMarca } from "@/lib/mensajes/reglas";
 
 export const dynamic = "force-dynamic";
 // Una nota de voz suma escucharla y hablar la respuesta (Fer, 4/11).
@@ -61,6 +61,7 @@ function textoDe(m: Mensaje): string | null {
     case "location": return `📍 (mandó una ubicación${m.location?.name || m.location?.address ? `: ${[m.location.name, m.location.address].filter(Boolean).join(", ")}` : ""})`;
     case "button": return m.button?.text ?? null;
     case "interactive": return m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? null;
+    case "unsupported": return AVISO_SOLO_EN_TELEFONO;
     default: return null;
   }
 }
@@ -123,6 +124,8 @@ export async function POST(req: NextRequest) {
         const { codigo, limpio: texto } = sacarCodigo(textoDe(m));
         if (!texto) { await anotarEvento("mensaje_sin_texto", m, org, tel); continue; }
         const nombre = v?.contacts?.find((k) => k.wa_id === m.from)?.profile?.name ?? "";
+        // El crudo de lo que Meta no entregó queda guardado, por si hay que revisar qué era.
+        if (m.type === "unsupported") await anotarEvento("mensaje_sin_texto", m, org, tel);
         const chat = await chatDe(org, "whatsapp", tel, nombre);
         const id = await guardarMensaje({ org, chatId: chat.id, clase: "entrante", texto, wamid: m.id ?? null });
         if (id == null) continue; // Meta lo mandó dos veces

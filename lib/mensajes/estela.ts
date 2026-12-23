@@ -30,7 +30,7 @@ import {
   type Chat,
 } from "./chats";
 import { enviarTexto } from "./meta";
-import { lineaMarcas, sitiosDeLaTienda, telefonoLindo, mismoTelefono } from "./reglas";
+import { AVISO_SOLO_EN_TELEFONO, lineaMarcas, sitiosDeLaTienda, telefonoLindo, mismoTelefono } from "./reglas";
 import { AVISO_VA_EN_AUDIO, correspondeAudio, marcaDeAudio, partirParaVoz, sinSeparador } from "./voz";
 import { hayLlave } from "./llaves";
 import { hablarPorWhatsapp, ultimoFueAudio } from "./audios";
@@ -484,7 +484,8 @@ export async function contestar(org: string, chatId: number, encargo?: string, o
   const chat = await chatPorId(org, chatId);
   if (!chat) return { texto: null, motivo: "No existe el chat." };
   if (chat.atiendePersonaDesde && !soloProponer) return { texto: null, motivo: "Este chat lo atiende una persona." };
-  const historia = await historialDe(chatId, 24);
+  // El aviso de «miralo en el teléfono» no es algo que el cliente haya dicho: la IA no lo lee ni lo contesta.
+  const historia = (await historialDe(chatId, 24)).filter((h) => h.texto !== AVISO_SOLO_EN_TELEFONO);
   const ultimo = historia.at(-1);
   if (!encargo && ultimo?.clase !== "entrante") return { texto: null, motivo: "No hay nada nuevo del cliente." };
   if (!hayClaude()) return { texto: null, motivo: "Falta la llave de Claude." };

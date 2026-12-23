@@ -123,3 +123,7 @@ export function lineaMarcas(sitios: string[], cuentasMl: string[]): string | nul
     + "Es la misma tienda (mismo catálogo, precios y stock). El cliente puede venir por cualquiera de ellas: nunca digas que una no es nuestra, "
     + "que no la conocés o que no tenés que ver con ella. Si nombra una, hablale de esa como nuestra.";
 }
+
+/** Lo que WhatsApp no entrega por la API (los códigos de verificación de otras empresas, entre otros: llega como
+ *  «unsupported», sin contenido). En el chat queda este aviso, para saber que hay que mirarlo en el teléfono. */
+export const AVISO_SOLO_EN_TELEFONO = "📵 Llegó un mensaje que WhatsApp no muestra acá: miralo en el teléfono.";
